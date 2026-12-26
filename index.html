@@ -1,0 +1,1320 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yamaha Style Finder</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.55 "Segoe UI", system-ui, sans-serif; color: #202b29; background: #eef1ec; }
+  body { margin: 0; }
+  main { max-width: 40rem; margin: clamp(2rem, 10vh, 7rem) auto; padding: 0 1.25rem; }
+  header { margin-bottom: 1.7rem; }
+  .language-row { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
+  .language-select { font: inherit; color: inherit; background: #fff; border: 1px solid #899f92;
+    border-radius: .45rem; padding: .35rem .55rem; }
+  h1 { margin: 0 0 .45rem; font-size: clamp(2rem, 6vw, 3.2rem); line-height: 1.1; letter-spacing: -.05em; }
+  p { margin: .5rem 0; color: #4b5952; }
+  section { padding: clamp(1.1rem, 4vw, 1.65rem); border: 1px solid #d0dbd1; border-radius: 1rem; background: #fff; }
+  section + section { margin-top: 1rem; }
+  h2 { margin: 0 0 .75rem; font-size: 1.2rem; line-height: 1.25; }
+  form + form { margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid #dce3dd; }
+  fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+  label { display: block; font-weight: 650; margin-bottom: .4rem; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+  input { font: inherit; flex: 1 1 16rem; min-width: 0; max-width: 100%; box-sizing: border-box; }
+  input[type=url], input[type=search] { padding: .58rem .7rem; border: 1px solid #899f92; border-radius: .45rem; color: inherit; }
+  input[type=file] { color: #45574e; }
+  button, .download { font: inherit; font-weight: 650; display: inline-block; box-sizing: border-box;
+    padding: .58rem .85rem; border: 1px solid #225441; border-radius: .45rem; background: #225441; color: #fff; cursor: pointer; text-decoration: none; }
+  button[disabled] { opacity: .55; cursor: wait; }
+  :focus-visible { outline: 3px solid #15936c; outline-offset: 2px; }
+  .feedback { margin: 1rem 0 0; }
+  .feedback:empty, [hidden] { display: none; }
+  .error { color: #9d2520; }
+  .download { margin-top: .65rem; }
+  .search-links { margin: .65rem 0 0; padding: 0; list-style: none; }
+  .search-links li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem .75rem; padding: .3rem 0; }
+  a { color: #225441; text-underline-offset: .16em; }
+  .open-search { display: inline-block; margin-top: .55rem; }
+  details { border-top: 1px solid #dce3dd; margin-top: 1rem; padding-top: .8rem; }
+  summary { cursor: pointer; font-weight: 650; }
+  .use-link { padding: .15rem .4rem; font-size: .86rem; font-weight: 550; background: #f2f6f3; color: #225441; }
+</style>
+<main>
+  <header>
+    <div class="language-row">
+      <select id="language" class="language-select" aria-label="Language" data-i18n-label="language">
+        <option value="en" lang="en">English</option>
+        <option value="de" lang="de">Deutsch</option>
+        <option value="fr" lang="fr">Français</option>
+      </select>
+    </div>
+    <h1>Yamaha Style Finder</h1>
+    <p data-i18n="intro">Extract styles from Genos 1, Tyros5, PSR-S950 or PSR-S970 firmware, or repack a collection of style files.</p>
+  </header>
+  <section aria-labelledby="search-heading">
+    <h2 id="search-heading" data-i18n="findFirmware">Find firmware</h2>
+    <form id="search-form">
+      <label for="model-query" data-i18n="instrumentModel">Instrument model</label>
+      <div class="row">
+        <input type="search" id="model-query" placeholder="For example, PSR-S970" data-i18n-placeholder="modelExample" autocomplete="off" maxlength="80" required>
+        <button data-i18n="search">Search</button>
+      </div>
+    </form>
+    <div id="firmware-results" hidden>
+      <p id="search-summary" class="feedback" role="status" aria-live="polite"></p>
+      <ul id="official-links" class="search-links" aria-label="Yamaha search results" data-i18n-label="yamahaResults"></ul>
+    </div>
+    <a id="web-search" class="open-search" href="https://www.google.com/search?q=Yamaha+firmware+updater" target="_blank" rel="noopener noreferrer" data-i18n="webSearch">Search the web for Yamaha firmware</a>
+    <details id="mega-alternatives">
+      <summary data-i18n="megaAlternatives">Can't find a ZIP? Show MEGA alternatives</summary>
+      <ul id="mega-links" class="search-links" aria-label="MEGA alternatives" data-i18n-label="megaLinks"></ul>
+    </details>
+  </section>
+  <section aria-labelledby="extract-heading">
+    <h2 id="extract-heading" data-i18n="extractStyles">Extract styles</h2>
+    <form id="mega-form">
+      <fieldset>
+        <label for="mega-url" data-i18n="megaUrl">MEGA link to a ZIP or PRG file</label>
+        <div class="row">
+          <input type="url" id="mega-url" placeholder="https://mega.nz/file/…" required autocomplete="off" spellcheck="false">
+          <button data-i18n="importMega">Import from MEGA</button>
+        </div>
+      </fieldset>
+    </form>
+    <form id="local-form">
+      <fieldset>
+        <label for="local-file" data-i18n="localFile">Local ZIP with firmware or styles, or a PRG file</label>
+        <div class="row">
+          <input type="file" id="local-file" accept=".zip,.prg,application/zip" required>
+          <button data-i18n="extract">Extract</button>
+        </div>
+      </fieldset>
+    </form>
+    <p id="progress" class="feedback" role="status" aria-live="polite"></p>
+    <p id="error" class="feedback error" role="alert"></p>
+    <a id="download" class="download" download="Yamaha-styles.zip" hidden data-i18n="download">Download styles as ZIP</a>
+  </section>
+  <p data-i18n="browserNote">Your browser processes the files. Firmware extraction includes the MIDI portion of audio styles.</p>
+  <p data-i18n="tyrosCoverage">Tyros 5 has 486 of the 500 Tyros 4 styles under the same names. Another 13 appear on the PSR-S950, PSR-S970, Genos or SX900. GayGordons is the only style without a name match. For 490 of the 500 styles, the closest main section shares at least 80% of its notes when drums are excluded.</p>
+</main>
+
+<!-- The worker is kept here so this example can be opened as one HTML file. -->
+<script id="extractor" type="text/plain">
+"use strict";
+
+// Port of the verified BTD, SINT and EvtP readers in the main Python repository.
+const SLOTS = [
+  "Main A", "Main B", "Main C", "Main D", "Fill In AA", "Fill In BB", "Fill In CC", "Fill In DD",
+  "Intro A", "Intro B", "Intro C", "Intro D", "Ending A", "Ending B", "Ending C", "Ending D", "Fill In BA", "Break"
+];
+const MODELS = {
+  3339: ["TYROS5", "Tyros5"],
+  3262: ["PSR-S950", "PSR950"],
+  3551: ["PSR-S970", "PSR970"]
+};
+const MAX_PRG = 128 * 1024 * 1024;
+const MAX_GENOS_PRG = 384 * 1024 * 1024;
+const MAX_EXPANDED = 160 * 1024 * 1024;
+const BTD_PART_TABLE = 804;
+const GENOS_PART_TABLE = 1236;
+const PART_TABLE_LENGTH = 16 * 40;
+const SINT_HEADER = BTD_PART_TABLE + PART_TABLE_LENGTH;
+const FILE_RECORD = 44;
+const encoder = new TextEncoder();
+// All search markers and filenames are ASCII. A single-byte decoder preserves file offsets.
+const byteText = new TextDecoder("iso-8859-1");
+const ascii = text => encoder.encode(text);
+
+function requireThat(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+function extractionError(key, ...values) {
+  return Object.assign(new Error(key), { feedback: [key, ...values] });
+}
+
+function viewOf(data) {
+  return new DataView(data.buffer, data.byteOffset, data.byteLength);
+}
+
+function concatenate(parts) {
+  const result = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    result.set(part, offset);
+    offset += part.length;
+  }
+  return result;
+}
+
+function tagAt(data, offset) {
+  return String.fromCharCode(...data.subarray(offset, offset + 4));
+}
+
+function decodeLzss(source, output) {
+  const ring = new Uint8Array(4096);
+  let write = 4078, input = 0, size = 0;
+  while (input < source.length) {
+    const flags = source[input++];
+    for (let bit = 1; bit < 256 && input < source.length; bit *= 2) {
+      if (flags & bit) {
+        requireThat(size < output.length, "YCAR-data er større enn deklarert.");
+        const value = source[input++];
+        output[size++] = value;
+        ring[write] = value;
+        write = (write + 1) & 4095;
+      } else {
+        if (input + 1 >= source.length) {
+          // The reference decoder ignores an incomplete final reference.
+          requireThat(size === output.length, "YCAR-data har feil dekodet størrelse.");
+          return;
+        }
+        const low = source[input++], high = source[input++];
+        const position = low | ((high & 240) << 4);
+        const length = (high & 15) + 3;
+        requireThat(size + length <= output.length, "YCAR-data er større enn deklarert.");
+        for (let index = 0; index < length; index++) {
+          const value = ring[(position + index) & 4095];
+          output[size++] = value;
+          ring[write] = value;
+          write = (write + 1) & 4095;
+        }
+      }
+    }
+  }
+  requireThat(size === output.length, "YCAR-data har feil dekodet størrelse.");
+}
+
+function decodeFirmware(data) {
+  const head = byteText.decode(data.subarray(0, 20000));
+  const boot = /Boot Program #(\d+)/.exec(head)?.[1];
+  if (head.startsWith("BTS1PG") && head.slice(24, 28) === "1.10" && boot === "3265") {
+    throw extractionError("tyrosFirmware");
+  }
+  if (!(head.startsWith("BTD1PG") || head.startsWith("BTD2D1PG")) || !Object.hasOwn(MODELS, boot)) {
+    throw extractionError("unsupportedFirmware");
+  }
+  const [memberPrefix, model] = MODELS[boot];
+  const view = viewOf(data);
+  const streams = [];
+  let total = 0;
+  for (let at = 0x100100; ; ) {
+    const start = at + 0x108;
+    requireThat(start < data.length && tagAt(data, at) === "YCAR", "Mangler en gyldig YCAR-post.");
+    const identity = byteText.decode(data.subarray(at + 8, start)).split("\0", 1)[0];
+    const name = identity.slice(memberPrefix.length);
+    requireThat(identity.startsWith(memberPrefix) && /^(mainboot|mainprg|maindat|nanddat)\.bin$/.test(name),
+      "Fastvaren inneholder en ukjent YCAR-post.");
+    const end = at + view.getUint32(at - 4);
+    requireThat(end > start && end <= data.length, "YCAR-posten har feil lengde.");
+    if (name === "maindat.bin" || name === "nanddat.bin") {
+      const size = view.getUint32(at + 4, true);
+      total += size;
+      requireThat(total <= MAX_EXPANDED, "Den dekodede fastvaren overskrider 160 MiB.");
+      streams.push({ start, end, size });
+    }
+    if (end === data.length) break;
+    at = end + 0x80;
+  }
+  requireThat(total > 0, "Fastvaren inneholder ingen YCAR-dataposter.");
+  const content = new Uint8Array(total);
+  let output = 0;
+  for (const { start, end, size } of streams) {
+    decodeLzss(data.subarray(start, end), content.subarray(output, output + size));
+    output += size;
+  }
+  return { model, content };
+}
+
+function pathPart(name) {
+  requireThat(name && !/[\p{Cc}<>:"/\\|?*]|[. ]$/u.test(name)
+    && !/^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name), "Ugyldig fil- eller mappenavn.");
+  return name;
+}
+
+function styleDirectory(text) {
+  const rootName = "STYLE".padEnd(29, "\0");
+  const roots = [];
+  for (let at = text.indexOf(rootName); at !== -1; at = text.indexOf(rootName, at + 1)) {
+    if (text.slice(at + 30, at + 38) === "\x02" + "\0".repeat(7)
+        && text.slice(at + 29, at + 38) === text.slice(at + 73, at + 82)) roots.push(at);
+  }
+  requireThat(roots.length === 1, "Fant ikke én entydig STYLE-katalog.");
+  const groups = new Map();
+  for (let at = roots[0] + 88; at + 88 <= text.length && text.charCodeAt(at + 30) === 2; at += 88) {
+    const id = text.charCodeAt(at + 29);
+    const name = text.slice(at, at + 29).split("\0", 1)[0];
+    requireThat(name.length < 29 && !groups.has(id)
+      && text.slice(at + 29, at + 38) === text.slice(at + 73, at + 82), "Ugyldig STYLE-kategoripost.");
+    groups.set(id, pathPart(name));
+  }
+  return groups;
+}
+
+function namedStyles(content, text, view) {
+  const blocks = [];
+  let end = 0;
+  for (let at; (at = text.indexOf("SINT", end)) !== -1; ) {
+    requireThat(at + 8 <= content.length, "Avkortet SINT-hode.");
+    end = at + view.getUint32(at + 4);
+    requireThat(end >= at + SINT_HEADER && end <= content.length, "Ugyldig SINT-lengde.");
+    blocks.push({ at, end });
+  }
+  requireThat(blocks.length > 0, "Fant ingen SINT-stiler.");
+  const sizes = new Set(blocks.map(block => block.end - block.at));
+  const records = [];
+  let after = 0;
+  for (const suffix of text.matchAll(/\.(?:prs|sst|fps|pcs|scp|sty|aus)\0/gi)) {
+    const nameEnd = suffix.index + suffix[0].length;
+    for (let length = suffix[0].length + 1; length <= 29; length++) {
+      const at = nameEnd - length;
+      const duplicate = at + FILE_RECORD;
+      if (at < after || duplicate + FILE_RECORD > content.length) continue;
+      const field = text.slice(at, at + 30);
+      const name = field.split("\0", 1)[0];
+      const size = view.getUint32(at + 30);
+      if (name.length !== length - 1 || !/^[ -~]+$/.test(name) || !sizes.has(size)
+          || field !== text.slice(duplicate, duplicate + 30) || size !== view.getUint32(duplicate + 30)) continue;
+      records.push({ name: pathPart(name), category: content[at + 29], size });
+      after = duplicate + FILE_RECORD;
+      break;
+    }
+  }
+  requireThat(records.length === blocks.length, "Stilnavn og SINT-blokker stemmer ikke overens.");
+  const groups = styleDirectory(text);
+  const paths = new Set();
+  return blocks.map(({ at, end }, index) => {
+    const { name, size, category } = records[index];
+    requireThat(size === end - at && groups.has(category), "Ugyldig størrelse eller kategori for " + name);
+    const audio = /\.aus$/i.test(name);
+    const path = groups.get(category) + "/" + (audio ? name.slice(0, -4) + ".sty" : name);
+    const key = path.toLowerCase();
+    requireThat(!paths.has(key), "Duplikat stilfil: " + path);
+    paths.add(key);
+    return { at, name, path, audio, block: content.subarray(at, end) };
+  });
+}
+
+function otsRecords(content, text, view, count) {
+  const tables = [];
+  for (let at = text.indexOf("EvtP"); at !== -1; at = text.indexOf("EvtP", at + 4)) {
+    if (at + 20 > content.length || view.getUint32(at + 4) !== count) continue;
+    const offsetsAt = view.getUint32(at + 8);
+    const indexCount = view.getUint32(at + 12), indexAt = view.getUint32(at + 16);
+    const tableEnd = offsetsAt + 4 * (count + 1);
+    if (indexAt < 20 || indexCount < count || indexAt + 4 * indexCount > offsetsAt
+        || at + tableEnd > content.length) continue;
+    const offsets = Array.from({ length: count + 1 }, (_, i) => view.getUint32(at + offsetsAt + 4 * i));
+    if (offsets[0] < tableEnd || at + offsets.at(-1) > content.length) continue;
+    const records = offsets.slice(0, -1).map((start, i) => {
+      return start < offsets[i + 1] ? content.subarray(at + start, at + offsets[i + 1]) : null;
+    });
+    if (!records.every(record => record && tagAt(record, 0) === "SpfF" && tagAt(record, 8) === "OTS_")) continue;
+    const indexed = Array.from({ length: count }, (_, i) => records[view.getUint32(at + indexAt + 4 * i)]);
+    requireThat(indexed.every(Boolean), "Ugyldig OTS-indeks.");
+    tables.push(indexed);
+  }
+  requireThat(tables.length === 1, "Fant ikke én entydig OTS-tabell.");
+  return tables[0];
+}
+function chunk(tag, body) {
+  const header = new Uint8Array(8);
+  header.set(ascii(tag));
+  viewOf(header).setUint32(4, body.length);
+  return concatenate([header, body]);
+}
+
+function readChunk(data, view, offset, limit = data.length) {
+  requireThat(offset >= 0 && offset + 8 <= limit, "Avkortet MIDI- eller CASM-post.");
+  const body = offset + 8;
+  const end = body + view.getUint32(offset + 4);
+  requireThat(end <= limit, "En MIDI- eller CASM-post går utenfor blokken.");
+  return { tag: tagAt(data, offset), body, end };
+}
+
+function vlq(value) {
+  requireThat(value >= 0 && value <= 0x0fffffff, "Ugyldig MIDI-lengde eller tidsverdi.");
+  const bytes = [value & 127];
+  while ((value >>>= 7) !== 0) bytes.unshift(128 | (value & 127));
+  return bytes;
+}
+
+function readVlq(data, offset, limit) {
+  let value = 0;
+  for (let count = 0; count < 4 && offset < limit; count++) {
+    const byte = data[offset++];
+    value = (value << 7) | (byte & 127);
+    if (byte < 128) return [value, offset];
+  }
+  throw new Error("Ugyldig MIDI-lengde eller tidsverdi.");
+}
+
+function meta(kind, data) {
+  return concatenate([[0xff, kind], vlq(data.length), data]);
+}
+
+class MidiTrack {
+  constructor() {
+    this.parts = [];
+    this.tick = 0;
+  }
+  event(tick, bytes) {
+    this.parts.push(vlq(tick - this.tick), bytes);
+    this.tick = tick;
+  }
+  finish(end) {
+    this.event(end, [0xff, 0x2f, 0]);
+    return chunk("MTrk", concatenate(this.parts));
+  }
+}
+
+function appendSection(target, block, offset, limit, start) {
+  let tick = start;
+  let running;
+  while (offset < limit) {
+    let delta;
+    [delta, offset] = readVlq(block, offset, limit);
+    tick += delta;
+    if (offset >= limit) break;
+    let status = block[offset];
+    if (status >= 128) offset++;
+    else {
+      requireThat(running !== undefined, "Mangler MIDI running status.");
+      status = running;
+    }
+    let size;
+    let kind;
+    if (status < 0xf0) {
+      running = status;
+      size = status >= 0xc0 && status < 0xe0 ? 1 : 2;
+    } else if (status === 0xff || status === 0xf0 || status === 0xf7) {
+      if (status === 0xff) {
+        requireThat(offset < limit, "Avkortet MIDI-metaevent.");
+        kind = block[offset++];
+      } else running = undefined;
+      [size, offset] = readVlq(block, offset, limit);
+    } else throw new Error("Ukjent MIDI-status.");
+    const end = offset + size;
+    requireThat(end <= limit, "MIDI-event går utenfor sporet.");
+    const payload = block.subarray(offset, end);
+    offset = end;
+    if (kind === 0x2f) {
+      requireThat(size === 0, "Ugyldig MIDI End of Track.");
+      return tick;
+    }
+    if (status === 0xff) target.event(tick, meta(kind, payload));
+    else if (status >= 0xf0) target.event(tick, concatenate([[status], vlq(size), payload]));
+    else target.event(tick, concatenate([[status], payload]));
+  }
+  throw new Error("Mangler MIDI End of Track.");
+}
+
+const RULE_LENGTHS = { Ctab: [27, 31], Ctb2: [47, 51, 53, 57], Cntt: [2] };
+const MIX_CONTROLS = [[0, 7], [2, 10], [3, 11], [4, 91], [5, 93], [6, 94], [8, 71], [9, 72], [10, 73], [11, 74]];
+
+function buildCasm(block, view, tracks) {
+  const trackEnd = Math.max(...Array.from(tracks.values(), track => track.end));
+  const groups = new Map();
+  for (const [slot, name] of SLOTS.entries()) {
+    const at = view.getUint32(148 + 4 * slot);
+    requireThat(tracks.has(slot) === Boolean(at) && (!at || (at >= trackEnd && at < block.length)),
+      "Ugyldig CASM-peker for " + name);
+    if (at) {
+      if (!groups.has(at)) groups.set(at, []);
+      groups.get(at).push(name);
+    }
+  }
+  const offsets = [...groups.keys()].sort((a, b) => a - b);
+  const chunks = offsets.map((start, index) => {
+    const end = offsets[index + 1] ?? block.length;
+    let at = start;
+    let hasChannel = false;
+    while (at + 4 <= end && Object.hasOwn(RULE_LENGTHS, tagAt(block, at))) {
+      const rule = readChunk(block, view, at, end);
+      requireThat(RULE_LENGTHS[rule.tag].includes(rule.end - rule.body) && block[rule.body] <= 15,
+        "Ugyldig CASM-regel.");
+      if (rule.tag !== "Cntt") {
+        requireThat(block[rule.body + 9] >= 8 && block[rule.body + 9] <= 15, "Ugyldig CASM-målkanal.");
+        hasChannel = true;
+      }
+      at = rule.end;
+    }
+    requireThat(hasChannel && (end === block.length || end - at <= 1), "Ugyldig CASM-gruppe.");
+    const names = chunk("Sdec", ascii(groups.get(start).join(",") + "\0"));
+    return chunk("CSEG", concatenate([names, block.subarray(start, at)]));
+  });
+  return chunk("CASM", concatenate(chunks));
+}
+
+const PART_GROUPS = [0x0b, 0x0f, 0x17, 0x13];
+const PART_CC = [[11, 72], [22, 73], [6, 7], [7, 10], [10, 71], [12, 74], [8, 65], [4, 5], [13, 91], [14, 93]];
+const PART_NRPN = [[24, 102], [23, 100], [16, 9], [15, 8], [17, 10]];
+const PART_XG = [
+  [28, 8, 0x0c], [29, 8, 0x0d], [18, 8, 0x76], [19, 8, 0x72], [20, 8, 0x77], [21, 8, 0x73],
+  [31, 8, 0x1e], [32, 0x0a, 0x40], [33, 8, 0x20], [34, 8, 0x21], [35, 8, 0x22], [36, 8, 0x4e],
+  [37, 0x0a, 0x42], [38, 8, 0x50], [39, 8, 0x51], [40, 8, 0x52], [43, 8, 0x5b], [43, 0x0a, 0x44]
+];
+const YAMAHA = [0x43, 0x73, 0x01];
+const PANEL = [...YAMAHA, 0x50];
+const XG = [0x43, 0x10, 0x4c];
+const WIDE_DSP_TYPES = new Set([
+  [5, 0], [5, 16], [6, 0], [7, 0], [8, 0], [8, 16], [95, 0], [95, 16], [95, 17], [96, 16],
+  [98, 1], [98, 2], [98, 3], [98, 16], [98, 17], [98, 18], [98, 20], [98, 21], [98, 22], [98, 25],
+  [98, 26], [98, 27], [104, 0], [124, 1], [124, 2], [124, 3], [124, 4], [124, 5], [124, 19]
+].map(([msb, lsb]) => msb * 256 + lsb));
+
+function* otsGroups(record) {
+  const view = viewOf(record);
+  requireThat(record.length >= 26, "Avkortet OTS-post.");
+  const size = view.getUint32(16);
+  requireThat(size >= 26 && size <= record.length && !record.subarray(size).some(Boolean), "Feil OTS-lengde.");
+  let at = 20;
+  for (let setting = 0; setting < 4; setting++) {
+    requireThat(at + 6 <= size && tagAt(record, at) === "BHd\0", "Mangler OTS-innstilling.");
+    const end = at + 6 + view.getUint16(at + 4);
+    requireThat(end <= size, "OTS-innstillingen går utenfor posten.");
+    at += 6;
+    const groups = new Map();
+    while (at < end) {
+      requireThat(at + 6 <= end && tagAt(record, at).startsWith("GPm"), "Ugyldig GPm-post.");
+      const key = record[at + 3];
+      const stop = at + 6 + view.getUint16(at + 4);
+      requireThat(stop <= end && !groups.has(key), "Ugyldig GPm-lengde eller duplikat.");
+      groups.set(key, record.subarray(at + 6, stop));
+      at = stop;
+    }
+    yield groups;
+  }
+  requireThat(size - at === 6 && tagAt(record, at) === "FEnd" && !record[at + 4] && !record[at + 5],
+    "Mangler avslutning på OTS-posten.");
+}
+
+function requiredGroup(groups, id, length) {
+  const group = groups.get(id);
+  requireThat(group && group.length >= length, "Mangler OTS-parametergruppe " + id);
+  return group;
+}
+
+function* dspMessages(channel, dsp, genos) {
+  requireThat(dsp.length === 11 || dsp.length === 75, "Ukjent OTS DSP-format.");
+  const effect = dsp[2] * 256 + dsp[3];
+  yield [...YAMAHA, 0x51, 8, channel, 0x11, 2, effect >> 7, effect & 127];
+  yield [...XG, 3, channel, 0, dsp[6], dsp[7]];
+  yield [...PANEL, 8, channel, 8, dsp[0]];
+  yield [...PANEL, 8, channel, 1, dsp[1]];
+  const wide = WIDE_DSP_TYPES.has(dsp[6] * 256 + dsp[7]);
+  yield [...XG, 3, channel, ...(wide ? [0x42, 0, dsp[9]] : [0x0b, dsp[9]])];
+  if (dsp.length === 11) return;
+  if (dsp[6] === 0x77 && dsp[7] === 0) yield [...XG, 3, channel, 0x25, 0];
+  for (let index = 0; index < 9; index++) {
+    const offset = 11 + 2 * index;
+    yield [...XG, 3, channel, ...(wide ? [0x30 + 2 * index, dsp[offset], dsp[offset + 1]] : [2 + index, dsp[offset + 1]])];
+  }
+  for (let index = 0; index < 6; index++) yield [...XG, 3, channel, 0x20 + index, dsp[32 + 2 * index]];
+  for (let index = 0; index < 16; index++) {
+    const high = dsp[43 + 2 * index], low = dsp[44 + 2 * index];
+    if (high === 255 && low === 255) continue;
+    // Genos writes the low byte first in the Yamaha-specific override messages.
+    yield [...YAMAHA, 0x51, 8, channel, 0x12, 3, index, ...(genos ? [low, high] : [high, low])];
+  }
+}
+
+function makeOts(record, genos) {
+  const tracks = [];
+  for (const groups of otsGroups(record)) {
+    const track = new MidiTrack();
+    const sysex = payload => track.event(0, [0xf0, ...vlq(payload.length + 1), ...payload, 0xf7]);
+    const channelEvent = (status, ...values) => {
+      requireThat(values.every(value => value < 128), "OTS-kontroller utenfor MIDI-området.");
+      track.event(0, [status, ...values]);
+    };
+    const global = requiredGroup(groups, 7, 6);
+    for (const address of [1, 2]) sysex([...PANEL, 5, 1, address, global[address + 3]]);
+    for (const [channel, id] of PART_GROUPS.entries()) {
+      const part = requiredGroup(groups, id, 44);
+      const cc = (number, value) => channelEvent(0xb0 | channel, number, value);
+      sysex([...PANEL, 8, channel, 0, part[0]]);
+      cc(0, part[1]);
+      cc(32, part[2]);
+      channelEvent(0xc0 | channel, part[3]);
+      if (part[1] === 10) {
+        const values = [...requiredGroup(groups, id + 1, 18).subarray(1, 18), 0, 0, 0, 0];
+        const checksum = -values.reduce((sum, value) => sum + value, channel) & 127;
+        sysex([...YAMAHA, 6, 0x0b, 0, 0, 1, 6, channel, ...values, checksum]);
+      }
+      for (const [offset, number] of PART_CC) cc(number, part[offset]);
+      for (const [offset, parameter] of PART_NRPN) {
+        cc(99, 1);
+        cc(98, parameter);
+        cc(6, part[offset]);
+      }
+      for (const parameter of [0, 1]) {
+        cc(101, 0);
+        cc(100, parameter);
+        cc(6, part[25 + parameter]);
+      }
+      cc(101, 127);
+      cc(100, 127);
+      sysex([...PANEL, 8, channel, 4, part[5]]);
+      sysex([...PANEL, 8, channel, 3, part[30]]);
+      for (const [offset, bank, address] of PART_XG) sysex([...XG, bank, channel, address, part[offset]]);
+    }
+    for (const [channel, id] of PART_GROUPS.entries()) {
+      for (const message of dspMessages(channel, requiredGroup(groups, id + 2, 11), genos)) sysex(message);
+    }
+    tracks.push(track.finish(0));
+  }
+  return chunk("OTSc", concatenate(tracks));
+}
+
+function appendDrumSetup(track, block, view) {
+  let offset = view.getUint32(12);
+  if (!offset) return;
+  requireThat(offset >= GENOS_PART_TABLE + PART_TABLE_LENGTH && offset < block.length,
+    "Ugyldig peker til Genos-trommeoppsett.");
+  while (block[offset] === 0xf0) {
+    const size = block[offset + 1];
+    const end = offset + 2 + size;
+    requireThat(size > 0 && end < block.length && block[end - 1] === 0xf7,
+      "Avkortet SysEx i Genos-trommeoppsettet.");
+    track.event(400, concatenate([[0xf0], vlq(size), block.subarray(offset + 2, end)]));
+    offset = end;
+  }
+  requireThat(block[offset] === 0xff, "Genos-trommeoppsettet mangler sluttmarkør.");
+}
+
+function rebuildStyle(block, name, otsRecord, partTable = BTD_PART_TABLE) {
+  const view = viewOf(block);
+  const genos = partTable === GENOS_PART_TABLE;
+  const tracks = new Map();
+  for (const [slot, section] of SLOTS.entries()) {
+    const offset = view.getUint32(68 + 4 * slot);
+    if (!offset) continue;
+    const track = readChunk(block, view, offset);
+    requireThat(offset >= partTable + PART_TABLE_LENGTH && track.tag === "MTrk" && track.body < track.end,
+      "Ugyldig MTrk for " + section);
+    tracks.set(slot, track);
+  }
+  requireThat(tracks.size > 0, "SINT-blokken har ingen seksjoner.");
+  const casm = buildCasm(block, view, tracks);
+  const track = new MidiTrack();
+  track.event(0, meta(0x58, block.subarray(24, 28)));
+  track.event(0, meta(0x51, block.subarray(29, 32)));
+  track.event(0, meta(6, ascii("SFF2")));
+  track.event(0, meta(3, ascii(name.slice(0, name.lastIndexOf(".")))));
+  track.event(0, meta(6, ascii("SInt")));
+  track.event(0, [0xf0, 5, 0x7e, 0x7f, 9, 1, 0xf7]);
+  for (let index = 0; index < 16; index++) {
+    const offset = partTable + 40 * index;
+    const channel = 15 - index;
+    const controller = 0xb0 | channel;
+    const [msb, lsb, program] = block.subarray(offset + 12, offset + 15);
+    requireThat([msb, lsb, program, ...MIX_CONTROLS.map(([position]) => block[offset + position])]
+      .every(value => value < 128), "Ugyldige SInt-kontrollere.");
+    track.event(400, [controller, 0, msb]);
+    track.event(400, [controller, 32, lsb]);
+    track.event(400, [0xc0 | channel, program]);
+    for (const [position, cc] of MIX_CONTROLS) track.event(400, [controller, cc, block[offset + position]]);
+  }
+  if (genos) appendDrumSetup(track, block, view);
+  let tick = 7680;
+  for (const [slot, { body, end }] of tracks) {
+    track.event(tick, meta(6, ascii(SLOTS[slot])));
+    tick = appendSection(track, block, body, end, tick);
+  }
+  const header = chunk("MThd", [0, 0, 0, 1, block[32], block[33]]);
+  return concatenate([header, track.finish(tick), casm, makeOts(otsRecord, genos)]);
+}
+
+function extractFirmware(data) {
+  const { model, content } = decodeFirmware(data);
+  const text = byteText.decode(content);
+  const view = viewOf(content);
+  const styles = namedStyles(content, text, view);
+  const records = otsRecords(content, text, view, styles.length);
+  return extractStyles(model, styles, records, BTD_PART_TABLE);
+}
+
+function extractStyles(model, styles, records, partTable) {
+  const files = {};
+  const rows = ["firmware_name,output_file,rom_offset,audio_style_midi_only"];
+  const csvField = value => /[",\n\r]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
+  for (const [index, { at, block, name, path, audio }] of styles.entries()) {
+    try {
+      files[model + "/" + path] = rebuildStyle(block, name, records[index], partTable);
+    } catch (error) {
+      throw new Error(name + ": " + error.message);
+    }
+    rows.push([name, path, "0x" + at.toString(16).toUpperCase(), audio ? "1" : "0"].map(csvField).join(","));
+  }
+  files[model + "/extraction.csv"] = ascii(rows.join("\r\n") + "\r\n");
+  return { model, files, count: styles.length };
+}
+
+function isExt2(data) {
+  return data.length >= 2048 && viewOf(data).getUint16(1080, true) === 0xef53;
+}
+
+function genosContentsArchive(image) {
+  // The Genos V2.13 ext2 image uses the classic inode block pointers.
+  const view = viewOf(image);
+  const read = offset => view.getUint32(offset, true);
+  const logBlockSize = read(1048);
+  const firstBlock = read(1044);
+  const blocks = read(1028);
+  const inodes = read(1024);
+  const inodesPerGroup = read(1064);
+  const inodeSize = view.getUint16(1112, true);
+  requireThat(logBlockSize <= 2 && (read(1120) & ~2) === 0 &&
+    inodesPerGroup > 0 && inodeSize >= 128 && inodeSize <= 1024, "Ustøttet Genos-diskformat.");
+  const size = 1024 << logBlockSize;
+  requireThat(firstBlock === (size === 1024 ? 1 : 0) && blocks * size <= image.length,
+    "Avkortet Genos-diskbilde.");
+  const blockOffset = number => {
+    requireThat(number > 0 && number < blocks, "Ugyldig blokknummer i Genos-diskbildet.");
+    return number * size;
+  };
+  const inode = number => {
+    requireThat(number > 0 && number <= inodes, "Ugyldig filnummer i Genos-diskbildet.");
+    const group = Math.floor((number - 1) / inodesPerGroup);
+    const table = (firstBlock + 1) * size + group * 32;
+    requireThat(table + 32 <= image.length, "Avkortet Genos-gruppetabell.");
+    const at = blockOffset(read(table + 8)) + ((number - 1) % inodesPerGroup) * inodeSize;
+    requireThat(at + inodeSize <= image.length, "Avkortet Genos-filhode.");
+    return at;
+  };
+  const readFile = (at, type, limit) => {
+    const length = read(at + 4);
+    requireThat((view.getUint16(at, true) & 0xf000) === type && length > 0 && length <= limit &&
+      (type !== 0x8000 || read(at + 108) === 0), "Ugyldig fil eller filstørrelse i Genos-diskbildet.");
+    const file = new Uint8Array(length);
+    let position = 0;
+    function copyBlocks(number, levels) {
+      const offset = blockOffset(number);
+      if (levels === 0) {
+        file.set(image.subarray(offset, offset + Math.min(size, length - position)), position);
+        position += size;
+        return;
+      }
+      for (let index = 0; index < size && position < length; index += 4) {
+        copyBlocks(read(offset + index), levels - 1);
+      }
+    }
+    for (let index = 0; index < 15 && position < length; index++) {
+      copyBlocks(read(at + 40 + index * 4), Math.max(0, index - 11));
+    }
+    requireThat(position >= length, "Avkortet fil i Genos-diskbildet.");
+    return file;
+  };
+  const root = readFile(inode(2), 0x4000, 1024 * 1024);
+  const directory = viewOf(root);
+  for (let at = 0; at < root.length;) {
+    requireThat(at + 8 <= root.length, "Avkortet Genos-rotkatalog.");
+    const length = directory.getUint16(at + 4, true);
+    const nameLength = root[at + 6];
+    requireThat(length >= 8 + nameLength && at + length <= root.length && length <= size - at % size,
+      "Ugyldig oppføring i Genos-rotkatalogen.");
+    const number = directory.getUint32(at, true);
+    if (number && byteText.decode(root.subarray(at + 8, at + 8 + nameLength)) === "contents.tar.gz") {
+      return readFile(inode(number), 0x8000, MAX_EXPANDED);
+    }
+    at += length;
+  }
+  throw new Error("Fant ikke contents.tar.gz i Genos-diskbildet.");
+}
+
+function genosStyleData(gzip, zipLibrary) {
+  // Read TAR records incrementally so only the three required files are held in memory.
+  const root = "data/genos/cont_svn/";
+  const names = ["STYLE/style_rom2_genos.bin", "STYLE/entrytable_style_genos.csv", "OTS/ots_genos.bin"];
+  const wanted = new Set(names.map(name => root + name));
+  const files = new Map();
+  const header = new Uint8Array(512);
+  let used = 0, remaining = 0, written = 0, total = 0;
+  let file, fileName;
+  const gunzip = new zipLibrary.Gunzip(bytes => {
+    total += bytes.length;
+    requireThat(total <= 224 * 1024 * 1024, "Genos-innholdet overskrider 224 MiB.");
+    for (let at = 0; at < bytes.length && files.size < wanted.size;) {
+      if (remaining) {
+        const take = Math.min(remaining, bytes.length - at);
+        if (file && written < file.length) {
+          file.set(bytes.subarray(at, at + Math.min(take, file.length - written)), written);
+        }
+        written += take;
+        remaining -= take;
+        at += take;
+        if (!remaining && file) {
+          files.set(fileName, file);
+          file = undefined;
+        }
+        continue;
+      }
+      const take = Math.min(512 - used, bytes.length - at);
+      header.set(bytes.subarray(at, at + take), used);
+      at += take;
+      used += take;
+      if (used !== 512) continue;
+      used = 0;
+      const name = byteText.decode(header.subarray(0, 100)).split("\0", 1)[0];
+      if (!name) continue;
+      const digits = byteText.decode(header.subarray(124, 136)).split("\0", 1)[0].trim();
+      requireThat(/^[0-7]+$/.test(digits), "Ugyldig oppføring i Genos-arkivet.");
+      const length = parseInt(digits, 8);
+      requireThat(length <= 224 * 1024 * 1024, "For stor fil i Genos-arkivet.");
+      remaining = Math.ceil(length / 512) * 512;
+      written = 0;
+      if (wanted.has(name)) {
+        requireThat(length > 0 && length <= 32 * 1024 * 1024 && !files.has(name) &&
+          (header[156] === 0 || header[156] === 48), "Ugyldig Genos-stilbank eller katalog.");
+        file = new Uint8Array(length);
+        fileName = name;
+      }
+    }
+  });
+  const step = 64 * 1024;
+  for (let at = 0; at < gzip.length && files.size < wanted.size; at += step) {
+    gunzip.push(gzip.subarray(at, at + step), at + step >= gzip.length);
+  }
+  requireThat(files.size === wanted.size, "Fant ikke stilbanken, kategoriene og OTS-tabellen i Genos-arkivet.");
+  return names.map(name => files.get(root + name));
+}
+
+function extractGenos(image, zipLibrary) {
+  const [rom, directory, ots] = genosStyleData(genosContentsArchive(image), zipLibrary);
+  const view = viewOf(rom);
+  const paths = new Set();
+  let at = 0;
+  const styles = [];
+  for (const line of byteText.decode(directory).split(/\r?\n/)) {
+    if (!line.startsWith("00,")) continue;
+    const parts = line.split(",", 3)[1].split("/");
+    requireThat(parts.length === 4 && parts[0] === "" && parts[1] === "STYLE" &&
+      parts.slice(2).every(part => /^[ -~]+$/.test(part)), "Ugyldig oppføring i Genos-stilkatalogen.");
+    const category = pathPart(parts[2]), name = pathPart(parts[3]);
+    const audio = /\.aus$/i.test(name);
+    const path = category + "/" + (audio ? name.slice(0, -4) + ".sty" : name);
+    const key = path.toLowerCase();
+    requireThat(!paths.has(key), "Duplikat Genos-stil: " + path);
+    paths.add(key);
+    requireThat(at + 8 <= rom.length && tagAt(rom, at) === "SINT", "Mangler Genos SINT-blokk for " + name);
+    const length = view.getUint32(at + 4);
+    const end = at + length;
+    requireThat(length >= GENOS_PART_TABLE + PART_TABLE_LENGTH && end <= rom.length,
+      "Ugyldig Genos SINT-lengde for " + name);
+    styles.push({ at, block: rom.subarray(at, end), name, path, audio });
+    at = Math.ceil(end / 4) * 4;
+  }
+  requireThat(styles.length > 0, "Genos-stilkatalogen er tom.");
+  const records = otsRecords(ots, byteText.decode(ots), viewOf(ots), styles.length);
+  return extractStyles("Genos", styles, records, GENOS_PART_TABLE);
+}
+
+function buildZip(data, zipLibrary, progress) {
+  const tag = tagAt(data, 0);
+  const isPrg = tag.startsWith("BTD") || tag.startsWith("BTS") || isExt2(data);
+  let total = 0;
+  const firmware = isPrg ? { "firmware.prg": data } : zipLibrary.unzipSync(data, {
+    filter(entry) {
+      if (!/\.prg$/i.test(entry.name)) return false;
+      total += entry.originalSize;
+      const limit = /(?:^|\/)genossetup\.prg$/i.test(entry.name) ? MAX_GENOS_PRG : MAX_PRG;
+      if (entry.originalSize > limit || total > MAX_GENOS_PRG) throw extractionError("archiveTooLarge");
+      return true;
+    }
+  });
+  const entries = Object.entries(firmware);
+  if (!entries.length) return repackStyles(data, zipLibrary, progress);
+  const files = {};
+  const models = [];
+  let count = 0;
+  for (const [index, [name, prg]] of entries.entries()) {
+    progress("readingFirmware", index + 1, entries.length);
+    let extracted;
+    try {
+      if (isExt2(prg)) {
+        if (prg.length > MAX_GENOS_PRG) throw extractionError("archiveTooLarge");
+        extracted = extractGenos(prg, zipLibrary);
+      } else {
+        if (prg.length > MAX_PRG) throw extractionError("archiveTooLarge");
+        extracted = extractFirmware(prg);
+      }
+    } catch (error) {
+      if (error.feedback) throw error;
+      throw new Error(name + ": " + error.message);
+    }
+    if (models.includes(extracted.model)) throw extractionError("duplicateModel", extracted.model);
+    models.push(extracted.model);
+    Object.assign(files, extracted.files);
+    count += extracted.count;
+  }
+  progress("packing", count);
+  return { zip: zipLibrary.zipSync(files, { level: 3 }), count, models };
+}
+
+function repackStyles(data, zipLibrary, progress) {
+  const paths = new Map();
+  const normalizedPaths = new Set();
+  let total = 0;
+  const styles = zipLibrary.unzipSync(data, {
+    filter(entry) {
+      if (!/\.(sty|prs|sst|fps|pcs|scp|aus)$/i.test(entry.name)) return false;
+      const path = entry.name.replaceAll("\\", "/").split("/").map(pathPart).join("/");
+      const key = path.toLowerCase();
+      if (normalizedPaths.has(key)) throw extractionError("duplicateStyle", path);
+      normalizedPaths.add(key);
+      paths.set(entry.name, path);
+      total += entry.originalSize;
+      if (total > 2 * MAX_PRG) throw extractionError("archiveTooLarge");
+      return true;
+    }
+  });
+  const files = {};
+  for (const [name, bytes] of Object.entries(styles)) {
+    const path = paths.get(name);
+    if (tagAt(bytes, 0) !== "MThd") throw extractionError("invalidStyle", path);
+    files[path] = bytes;
+  }
+  const count = Object.keys(files).length;
+  if (!count) throw extractionError("missingStyles");
+  progress("packing", count);
+  return { zip: zipLibrary.zipSync(files, { level: 3 }), count, models: [] };
+}
+
+self.onmessage = ({ data }) => {
+  try {
+    try {
+      importScripts("https://cdn.jsdelivr.net/npm/fflate@0.8.4/umd/index.js");
+    } catch {
+      throw extractionError("zipLibrary");
+    }
+    const result = buildZip(new Uint8Array(data), self.fflate, (...progress) => self.postMessage({ progress }));
+    self.postMessage(result, [result.zip.buffer]);
+  } catch (error) {
+    self.postMessage({ error: error.feedback ?? ["extractFailed"], detail: error.message });
+  }
+};
+</script>
+
+<script type="module">
+const translations = {
+  en: {
+    language: "Language",
+    intro: "Extract styles from Genos 1, Tyros5, PSR-S950 or PSR-S970 firmware, or repack a collection of style files.",
+    findFirmware: "Find firmware",
+    instrumentModel: "Instrument model",
+    modelExample: "For example, PSR-S970",
+    search: "Search",
+    yamahaResults: "Yamaha search results",
+    webSearch: "Search the web for Yamaha firmware",
+    megaAlternatives: "Can't find a ZIP? Show MEGA alternatives",
+    megaLinks: "MEGA alternatives",
+    extractStyles: "Extract styles",
+    megaUrl: "MEGA link to a ZIP or PRG file",
+    importMega: "Import from MEGA",
+    localFile: "Local ZIP with firmware or styles, or a PRG file",
+    extract: "Extract",
+    download: "Download styles as ZIP",
+    browserNote: "Your browser processes the files. Firmware extraction includes the MIDI portion of audio styles.",
+    tyrosCoverage: "Tyros 5 has 486 of the 500 Tyros 4 styles under the same names. Another 13 appear on the PSR-S950, PSR-S970, Genos or SX900. GayGordons is the only style without a name match. For 490 of the 500 styles, the closest main section shares at least 80% of its notes when drums are excluded.",
+    onMega: model => `${model} on MEGA`,
+    onYamaha: (model, version) => `${model} ${version} on Yamaha's website`,
+    useLink: "Use this link",
+    useModelLink: model => `Use the MEGA link for ${model}`,
+    searchMatches: count => count === 1 ? "Found one Yamaha page." : `Found ${count} Yamaha pages.`,
+    noMatches: "No matching Yamaha links. Try the web search or a MEGA link.",
+    readingFile: "Reading the file…",
+    readingFirmware: (index, total) => `Reading firmware ${index} of ${total}…`,
+    packing: count => count === 1 ? "Packing one style into a ZIP…" : `Packing ${count} styles into a ZIP…`,
+    ready: (count, source) => `${count} ${count === 1 ? "style" : "styles"} ${source ? `from ${source} ` : ""}ready to download.`,
+    connectingMega: "Connecting to MEGA…",
+    downloadingMega: name => `Downloading ${name} from MEGA…`,
+    megaLinkError: "Enter a MEGA link to a single file, including the full key after #.",
+    megaType: "The MEGA file must be a ZIP or PRG.",
+    megaSize: "The MEGA file must be between 1 byte and 384 MiB.",
+    megaSizeMismatch: "The downloaded MEGA file has an unexpected size.",
+    megaUnavailable: "Could not download the file from MEGA. Check the link and your connection.",
+    fileSize: "Choose a ZIP or PRG file between 1 byte and 384 MiB.",
+    archiveTooLarge: "The archive is too large to extract.",
+    duplicateModel: model => `The ZIP contains more than one update for ${model}.`,
+    duplicateStyle: path => `Duplicate style file: ${path}`,
+    invalidStyle: path => `This file has no Yamaha style MIDI header: ${path}`,
+    missingStyles: "The ZIP contains no PRG or Yamaha style files.",
+    tyrosFirmware: "The Tyros 4 update lacks the factory style tracks. See the Tyros 4 note on this page.",
+    unsupportedFirmware: "Unsupported firmware. Supported versions are Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04 and PSR-S970 V1.06.",
+    zipLibrary: "Could not load the ZIP library. Check your connection.",
+    workerUnavailable: "Your browser could not run the extraction.",
+    extractFailed: "Could not extract the file. Check that it is a valid ZIP or supported Yamaha PRG."
+  },
+  de: {
+    language: "Sprache",
+    intro: "Extrahieren Sie Styles aus der Firmware für Genos 1, Tyros5, PSR-S950 oder PSR-S970, oder packen Sie vorhandene Style-Dateien in eine ZIP-Datei.",
+    findFirmware: "Firmware finden",
+    instrumentModel: "Instrumentenmodell",
+    modelExample: "Zum Beispiel PSR-S970",
+    search: "Suchen",
+    yamahaResults: "Yamaha-Suchergebnisse",
+    webSearch: "Im Web nach Yamaha-Firmware suchen",
+    megaAlternatives: "Keine ZIP-Datei gefunden? MEGA-Alternativen anzeigen",
+    megaLinks: "MEGA-Alternativen",
+    extractStyles: "Styles extrahieren",
+    megaUrl: "MEGA-Link zu einer ZIP- oder PRG-Datei",
+    importMega: "Von MEGA importieren",
+    localFile: "Lokale ZIP-Datei mit Firmware oder Styles, oder eine PRG-Datei",
+    extract: "Extrahieren",
+    download: "Styles als ZIP herunterladen",
+    browserNote: "Ihr Browser verarbeitet die Dateien. Beim Extrahieren aus der Firmware wird der MIDI-Teil von Audio-Styles übernommen.",
+    tyrosCoverage: "486 der 500 Tyros-4-Styles finden sich unter demselben Namen auf dem Tyros 5. Weitere 13 gibt es auf dem PSR-S950, PSR-S970, Genos oder SX900. Nur für GayGordons gibt es keinen Namenstreffer. Bei 490 der 500 Styles stimmen im ähnlichsten Main-Abschnitt mindestens 80 % der Noten überein, wenn das Schlagzeug ausgeklammert wird.",
+    onMega: model => `${model} auf MEGA`,
+    onYamaha: (model, version) => `${model} ${version} auf der Yamaha-Website`,
+    useLink: "Link verwenden",
+    useModelLink: model => `MEGA-Link für ${model} verwenden`,
+    searchMatches: count => count === 1 ? "Eine Yamaha-Seite gefunden." : `${count} Yamaha-Seiten gefunden.`,
+    noMatches: "Keine passenden Yamaha-Links. Versuchen Sie die Websuche oder einen MEGA-Link.",
+    readingFile: "Datei wird gelesen…",
+    readingFirmware: (index, total) => `Firmware ${index} von ${total} wird gelesen…`,
+    packing: count => count === 1 ? "Ein Style wird in eine ZIP-Datei gepackt…" : `${count} Styles werden in eine ZIP-Datei gepackt…`,
+    ready: (count, source) => `${count} ${count === 1 ? "Style" : "Styles"} ${source ? `aus ${source} ` : ""}zum Download bereit.`,
+    connectingMega: "Verbindung zu MEGA wird hergestellt…",
+    downloadingMega: name => `${name} wird von MEGA heruntergeladen…`,
+    megaLinkError: "Geben Sie einen MEGA-Link zu einer einzelnen Datei mit dem vollständigen Schlüssel nach # ein.",
+    megaType: "Die MEGA-Datei muss eine ZIP- oder PRG-Datei sein.",
+    megaSize: "Die MEGA-Datei muss zwischen 1 Byte und 384 MiB groß sein.",
+    megaSizeMismatch: "Die von MEGA heruntergeladene Datei hat eine unerwartete Größe.",
+    megaUnavailable: "Die Datei konnte nicht von MEGA heruntergeladen werden. Prüfen Sie den Link und Ihre Internetverbindung.",
+    fileSize: "Wählen Sie eine ZIP- oder PRG-Datei mit einer Größe zwischen 1 Byte und 384 MiB.",
+    archiveTooLarge: "Das Archiv ist zu groß zum Entpacken.",
+    duplicateModel: model => `Die ZIP-Datei enthält mehrere Updates für ${model}.`,
+    duplicateStyle: path => `Doppelte Style-Datei: ${path}`,
+    invalidStyle: path => `Diese Datei enthält keinen MIDI-Header für Yamaha-Styles: ${path}`,
+    missingStyles: "Die ZIP-Datei enthält keine PRG- oder Yamaha-Style-Dateien.",
+    tyrosFirmware: "Das Tyros-4-Update enthält die Spuren der Werks-Styles nicht. Beachten Sie den Hinweis zu Tyros 4 auf dieser Seite.",
+    unsupportedFirmware: "Nicht unterstützte Firmware. Unterstützt werden Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04 und PSR-S970 V1.06.",
+    zipLibrary: "Die ZIP-Bibliothek konnte nicht geladen werden. Prüfen Sie Ihre Internetverbindung.",
+    workerUnavailable: "Ihr Browser konnte die Dateien nicht extrahieren.",
+    extractFailed: "Die Datei konnte nicht entpackt werden. Prüfen Sie, ob es eine gültige ZIP-Datei oder eine unterstützte Yamaha-PRG-Datei ist."
+  },
+  fr: {
+    language: "Langue",
+    intro: "Extrayez les styles du micrologiciel du Genos 1, du Tyros5, du PSR-S950 ou du PSR-S970, ou regroupez des fichiers de styles dans une archive ZIP.",
+    findFirmware: "Trouver un micrologiciel",
+    instrumentModel: "Modèle de l’instrument",
+    modelExample: "Par exemple, PSR-S970",
+    search: "Rechercher",
+    yamahaResults: "Résultats de recherche Yamaha",
+    webSearch: "Rechercher un micrologiciel Yamaha sur le Web",
+    megaAlternatives: "Vous ne trouvez pas de ZIP ? Afficher les liens MEGA",
+    megaLinks: "Liens MEGA",
+    extractStyles: "Extraire les styles",
+    megaUrl: "Lien MEGA vers un fichier ZIP ou PRG",
+    importMega: "Importer depuis MEGA",
+    localFile: "Fichier ZIP local contenant un micrologiciel ou des styles, ou fichier PRG",
+    extract: "Extraire",
+    download: "Télécharger les styles au format ZIP",
+    browserNote: "Votre navigateur traite les fichiers. L’extraction du micrologiciel inclut la partie MIDI des styles audio.",
+    tyrosCoverage: "Le Tyros 5 propose 486 des 500 styles du Tyros 4 sous le même nom. Treize autres figurent sur le PSR-S950, le PSR-S970, le Genos ou le SX900. Seul GayGordons n’a pas d’équivalent portant le même nom. Pour 490 des 500 styles, la section Main la plus proche partage au moins 80 % de ses notes, hors batterie.",
+    onMega: model => `${model} sur MEGA`,
+    onYamaha: (model, version) => `${model} ${version} sur le site Yamaha`,
+    useLink: "Utiliser ce lien",
+    useModelLink: model => `Utiliser le lien MEGA pour ${model}`,
+    searchMatches: count => count === 1 ? "Une page Yamaha trouvée." : `${count} pages Yamaha trouvées.`,
+    noMatches: "Aucun lien Yamaha correspondant. Essayez la recherche Web ou un lien MEGA.",
+    readingFile: "Lecture du fichier…",
+    readingFirmware: (index, total) => `Lecture du micrologiciel ${index} sur ${total}…`,
+    packing: count => count === 1 ? "Création d’une archive ZIP avec un style…" : `Création d’une archive ZIP avec ${count} styles…`,
+    ready: (count, source) => {
+      const noun = count === 1 ? "style" : "styles";
+      return `${count} ${noun} ${source ? `(${source}) ` : ""}${count === 1 ? "prêt" : "prêts"} à télécharger.`;
+    },
+    connectingMega: "Connexion à MEGA…",
+    downloadingMega: name => `Téléchargement de ${name} depuis MEGA…`,
+    megaLinkError: "Saisissez un lien MEGA vers un fichier unique, avec la clé complète après #.",
+    megaType: "Le fichier MEGA doit être au format ZIP ou PRG.",
+    megaSize: "La taille du fichier MEGA doit être comprise entre 1 octet et 384 Mio.",
+    megaSizeMismatch: "La taille du fichier téléchargé depuis MEGA est inattendue.",
+    megaUnavailable: "Impossible de télécharger le fichier depuis MEGA. Vérifiez le lien et votre connexion.",
+    fileSize: "Choisissez un fichier ZIP ou PRG de 1 octet à 384 Mio.",
+    archiveTooLarge: "L’archive est trop volumineuse pour être extraite.",
+    duplicateModel: model => `Le ZIP contient plusieurs mises à jour pour ${model}.`,
+    duplicateStyle: path => `Fichier de style en double : ${path}`,
+    invalidStyle: path => `Ce fichier ne contient pas d’en-tête MIDI de style Yamaha : ${path}`,
+    missingStyles: "Le ZIP ne contient aucun fichier PRG ni style Yamaha.",
+    tyrosFirmware: "La mise à jour du Tyros 4 ne contient pas les pistes des styles d’usine. Consultez la note sur le Tyros 4 sur cette page.",
+    unsupportedFirmware: "Micrologiciel non pris en charge. Versions prises en charge : Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04 et PSR-S970 V1.06.",
+    zipLibrary: "Impossible de charger la bibliothèque ZIP. Vérifiez votre connexion.",
+    workerUnavailable: "Votre navigateur n’a pas pu effectuer l’extraction.",
+    extractFailed: "Impossible d’extraire le fichier. Vérifiez qu’il s’agit d’un fichier ZIP valide ou d’un fichier PRG Yamaha pris en charge."
+  }
+};
+
+const languageSelect = document.querySelector("#language");
+const megaForm = document.querySelector("#mega-form");
+const localForm = document.querySelector("#local-form");
+const megaInput = document.querySelector("#mega-url");
+const fileInput = document.querySelector("#local-file");
+const status = document.querySelector("#progress");
+const errorOutput = document.querySelector("#error");
+const download = document.querySelector("#download");
+const fieldsets = document.querySelectorAll("fieldset");
+const searchForm = document.querySelector("#search-form");
+const modelQuery = document.querySelector("#model-query");
+const results = document.querySelector("#firmware-results");
+const searchSummary = document.querySelector("#search-summary");
+const officialLinks = document.querySelector("#official-links");
+const webSearch = document.querySelector("#web-search");
+const alternatives = document.querySelector("#mega-alternatives");
+const megaLinks = document.querySelector("#mega-links");
+const maxInput = 384 * 1024 * 1024;
+let resultUrl;
+let busy = false;
+let language = "en";
+let searchMatches;
+let statusMessage = [];
+let errorMessage = [];
+
+// Official support pages verified separately from the user-supplied MEGA links.
+const firmwareCatalog = [
+  { model: "PSR-S950", version: "V1.04", aliases: ["PSR-950", "S950", "950"],
+    yamaha: "https://asia-oceania.yamaha.com/en/support/updates/firm-psr-s950.html",
+    mega: "https://mega.nz/file/alhijaCD#eTIXKMIkQhjq4135CTjoeq92r5VOQSMdvflKkML1e6Y" },
+  { model: "PSR-S970", version: "V1.06", aliases: ["PSR-970", "S970", "970"],
+    yamaha: "https://usa.yamaha.com/support/updates/firm-psr-s970.html",
+    mega: "https://mega.nz/file/68hkVK4Y#MrawvezoiicAwmnF8e38FTTYwzSNvPDuTwf056b357s" },
+  { model: "Tyros5", version: "V1.13", aliases: ["T5"],
+    yamaha: "https://usa.yamaha.com/support/updates/firm-tyros5.html",
+    mega: "https://mega.nz/file/H1IRkZRb#bOq_YG7xObJM1HQNmj8dHg0zn-DVzyva0n3u5MtV4t0" },
+  { model: "Genos 1", version: "V2.13", aliases: ["Genos"],
+    yamaha: "https://no.yamaha.com/no/support/updates/firm-genos.html",
+    mega: "https://mega.nz/file/ftAHXJwb#qRiZEIyjXcrku7-abdbKHUysU7nUZeDLpHziwpoIWi8" }
+];
+
+function modelKey(text) {
+  return text.toLowerCase()
+    .replace(/\b(yamaha|firmware|fastvare|update|updater|oppdatering|download|micrologiciel|zip)\b/g, "")
+    .replace(/\bmise à jour\b/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function translate(key, ...values) {
+  if (!key) return "";
+  const message = translations[language][key];
+  return typeof message === "function" ? message(...values) : message;
+}
+
+function linkRow(title, href) {
+  const row = document.createElement("li");
+  const link = document.createElement("a");
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = title;
+  row.append(link);
+  return row;
+}
+
+function updateWebSearch() {
+  const query = modelQuery.value.trim();
+  const url = new URL("https://www.google.com/search");
+  url.searchParams.set("q", [query, "Yamaha firmware updater"].filter(Boolean).join(" "));
+  url.searchParams.set("hl", language);
+  webSearch.href = url.href;
+}
+
+function renderMegaLinks() {
+  megaLinks.replaceChildren(...firmwareCatalog.map(entry => {
+    const row = linkRow(translate("onMega", entry.model), entry.mega);
+    const use = document.createElement("button");
+    use.type = "button";
+    use.className = "use-link";
+    use.textContent = translate("useLink");
+    use.setAttribute("aria-label", translate("useModelLink", entry.model));
+    use.addEventListener("click", () => {
+      if (busy) return;
+      megaInput.value = entry.mega;
+      megaInput.focus();
+    });
+    row.append(use);
+    return row;
+  }));
+}
+
+function renderSearchResults() {
+  if (!searchMatches) return;
+  officialLinks.replaceChildren(...searchMatches.map(entry =>
+    linkRow(translate("onYamaha", entry.model, entry.version), entry.yamaha)));
+  results.hidden = false;
+  searchSummary.textContent = searchMatches.length
+    ? translate("searchMatches", searchMatches.length)
+    : translate("noMatches");
+}
+
+function renderFeedback() {
+  const [key, ...values] = statusMessage;
+  if (key === "ready") {
+    const [count, models] = values;
+    status.textContent = translate(key, count, new Intl.ListFormat(language).format(models));
+  } else status.textContent = translate(key, ...values);
+  errorOutput.textContent = translate(...errorMessage);
+}
+
+function setStatus(...message) {
+  statusMessage = message;
+  renderFeedback();
+}
+
+function setLanguage(value) {
+  language = Object.hasOwn(translations, value) ? value : "en";
+  document.documentElement.lang = language;
+  languageSelect.value = language;
+  for (const element of document.querySelectorAll("[data-i18n]")) {
+    element.textContent = translate(element.dataset.i18n);
+  }
+  for (const element of document.querySelectorAll("[data-i18n-label]")) {
+    element.setAttribute("aria-label", translate(element.dataset.i18nLabel));
+  }
+  for (const element of document.querySelectorAll("[data-i18n-placeholder]")) {
+    element.placeholder = translate(element.dataset.i18nPlaceholder);
+  }
+  updateWebSearch();
+  renderMegaLinks();
+  renderSearchResults();
+  renderFeedback();
+}
+
+let savedLanguage;
+try {
+  savedLanguage = localStorage.getItem("yamaha-style-finder-language");
+} catch {
+  // The page can run in contexts where storage is unavailable.
+}
+setLanguage(savedLanguage);
+languageSelect.addEventListener("change", () => {
+  setLanguage(languageSelect.value);
+  try {
+    localStorage.setItem("yamaha-style-finder-language", language);
+  } catch {
+    // The selected language still applies to this page.
+  }
+});
+
+modelQuery.addEventListener("input", updateWebSearch);
+searchForm.addEventListener("submit", event => {
+  event.preventDefault();
+  updateWebSearch();
+  const query = modelKey(modelQuery.value);
+  searchMatches = query ? firmwareCatalog.filter(entry =>
+    [entry.model, ...entry.aliases].some(value => modelKey(value).includes(query))) : [];
+  renderSearchResults();
+  if (!searchMatches.length) alternatives.open = true;
+});
+
+function pageError(feedback, detail = feedback[0]) {
+  return Object.assign(new Error(detail), { feedback });
+}
+
+function extractInWorker(buffer) {
+  return new Promise((resolve, reject) => {
+    const script = document.querySelector("#extractor").textContent;
+    const workerUrl = URL.createObjectURL(new Blob([script], { type: "text/javascript" }));
+    let worker;
+    function close() {
+      worker?.terminate();
+      URL.revokeObjectURL(workerUrl);
+    }
+    try {
+      worker = new Worker(workerUrl);
+      worker.onmessage = ({ data }) => {
+        if (data.progress) {
+          setStatus(...data.progress);
+          return;
+        }
+        close();
+        if (data.error) reject(pageError(data.error, data.detail));
+        else resolve(data);
+      };
+      worker.onerror = () => {
+        close();
+        reject(pageError(["workerUnavailable"]));
+      };
+      worker.postMessage(buffer, [buffer]);
+    } catch (error) {
+      close();
+      reject(pageError(["workerUnavailable"], error.message));
+    }
+  });
+}
+
+async function fetchFromMega(text) {
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    throw pageError(["megaLinkError"]);
+  }
+  const link = /^\/file\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname)
+    && /^#[a-zA-Z0-9_-]{43}$/.test(url.hash);
+  if (url.origin !== "https://mega.nz" || !link || url.username || url.password) {
+    throw pageError(["megaLinkError"]);
+  }
+  setStatus("connectingMega");
+  try {
+    const { File: MegaFile } = await import("https://cdn.jsdelivr.net/npm/megajs@1.3.10/dist/main.browser-es.mjs");
+    const source = MegaFile.fromURL(url.href);
+    await source.loadAttributes();
+    if (!/\.(zip|prg)$/i.test(source.name ?? "")) throw pageError(["megaType"]);
+    if (!(source.size > 0 && source.size <= maxInput)) throw pageError(["megaSize"]);
+    setStatus("downloadingMega", source.name);
+    const bytes = await source.downloadBuffer();
+    if (bytes.byteLength !== source.size) throw pageError(["megaSizeMismatch"]);
+    if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) return bytes.buffer;
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  } catch (error) {
+    if (error.feedback) throw error;
+    throw pageError(["megaUnavailable"], error.message);
+  }
+}
+
+async function run(readSource) {
+  if (busy) return;
+  busy = true;
+  for (const fieldset of fieldsets) fieldset.disabled = true;
+  if (resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl = undefined;
+  download.hidden = true;
+  download.removeAttribute("href");
+  errorMessage = [];
+  setStatus("readingFile");
+  try {
+    const input = await readSource();
+    if (!input.byteLength || input.byteLength > maxInput) throw pageError(["fileSize"]);
+    const { zip, count, models } = await extractInWorker(input);
+    resultUrl = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
+    download.href = resultUrl;
+    download.hidden = false;
+    setStatus("ready", count, models);
+  } catch (error) {
+    if (error.message !== error.feedback?.[0]) console.error(error);
+    errorMessage = error.feedback ?? ["extractFailed"];
+    setStatus();
+  } finally {
+    busy = false;
+    for (const fieldset of fieldsets) fieldset.disabled = false;
+  }
+}
+
+megaForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const url = megaInput.value.trim();
+  run(() => fetchFromMega(url));
+});
+
+localForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const file = fileInput.files[0];
+  run(() => {
+    if (file.size > maxInput) throw pageError(["fileSize"]);
+    return file.arrayBuffer();
+  });
+});
+</script>
+</html>
