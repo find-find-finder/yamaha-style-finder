@@ -51,7 +51,7 @@
       </select>
     </div>
     <h1>Yamaha Style Finder</h1>
-    <p data-i18n="intro">Extract styles from Genos 1, Tyros5, PSR-S950, PSR-S970 or PSR-SX600 firmware, or repack a collection of style files.</p>
+    <p data-i18n="intro">Extract styles from Tyros 5 Complete or firmware for Genos 1, PSR-S950, PSR-S970 or PSR-SX600. You can also repack a collection of style files.</p>
   </header>
   <section aria-labelledby="search-heading">
     <h2 id="search-heading" data-i18n="findFirmware">Find firmware</h2>
@@ -64,7 +64,7 @@
     </form>
     <div id="firmware-results" hidden>
       <p id="search-summary" class="feedback" role="status" aria-live="polite"></p>
-      <ul id="official-links" class="search-links" aria-label="Yamaha search results" data-i18n-label="yamahaResults"></ul>
+      <ul id="official-links" class="search-links" aria-label="Download search results" data-i18n-label="searchResults"></ul>
     </div>
     <a id="web-search" class="open-search" href="https://www.google.com/search?q=Yamaha+firmware+updater" target="_blank" rel="noopener noreferrer" data-i18n="webSearch">Search the web for Yamaha firmware</a>
     <details id="mega-alternatives">
@@ -197,7 +197,7 @@ function decodeLzss(source, output) {
   requireThat(size === output.length, "YCAR-data har feil dekodet størrelse.");
 }
 
-function decodeFirmware(data) {
+function decodeFirmware(data, completeAudio) {
   const head = byteText.decode(data.subarray(0, 20000));
   const boot = /Boot Program #(\d+)/.exec(head)?.[1];
   if (head.startsWith("BTS1PG") && head.slice(24, 28) === "1.10" && boot === "3265") {
@@ -207,6 +207,7 @@ function decodeFirmware(data) {
     throw extractionError("unsupportedFirmware");
   }
   const [memberPrefix, model] = MODELS[boot];
+  if (model === "Tyros5" && !completeAudio) throw extractionError("tyrosCompleteRequired");
   const view = viewOf(data);
   const streams = [];
   let total = 0;
@@ -638,7 +639,7 @@ function rebuildStyle(block, name, otsRecord, partTable = BTD_PART_TABLE) {
 }
 
 function extractFirmware(data, completeAudio = false) {
-  const { model, content } = decodeFirmware(data);
+  const { model, content } = decodeFirmware(data, completeAudio);
   const text = byteText.decode(content);
   const view = viewOf(content);
   const styles = namedStyles(content, text, view);
@@ -1174,12 +1175,12 @@ const translations = {
     language: "Language",
     credit: "Built with Codex CLI",
     sourceCommit: "Source commit",
-    intro: "Extract styles from Genos 1, Tyros5, PSR-S950, PSR-S970 or PSR-SX600 firmware, or repack a collection of style files.",
+    intro: "Extract styles from Tyros 5 Complete or firmware for Genos 1, PSR-S950, PSR-S970 or PSR-SX600. You can also repack a collection of style files.",
     findFirmware: "Find firmware",
     instrumentModel: "Instrument model",
     modelExample: "For example, PSR-S970",
     search: "Search",
-    yamahaResults: "Yamaha search results",
+    searchResults: "Download search results",
     webSearch: "Search the web for Yamaha firmware",
     megaAlternatives: "Can't find a ZIP? Show MEGA alternatives",
     megaLinks: "MEGA alternatives",
@@ -1195,8 +1196,8 @@ const translations = {
     onYamaha: (model, version) => `${model} ${version} on Yamaha's website`,
     useLink: "Use this link",
     useModelLink: model => `Use the MEGA link for ${model}`,
-    searchMatches: count => count === 1 ? "Found one Yamaha page." : `Found ${count} Yamaha pages.`,
-    noMatches: "No matching Yamaha links. Try the web search or a MEGA link.",
+    searchMatches: count => count === 1 ? "Found one download." : "Found " + count + " downloads.",
+    noMatches: "No matching downloads. Try the web search or a MEGA link.",
     readingFile: "Reading the file…",
     readingAudio: (index, total) => "Extracting audio style " + index + " of " + total + "…",
     readingFirmware: (index, total) => `Reading firmware ${index} of ${total}…`,
@@ -1219,7 +1220,8 @@ const translations = {
     invalidStyle: path => `This file has no Yamaha style MIDI header: ${path}`,
     missingStyles: "The ZIP contains no PRG or Yamaha style files.",
     tyrosFirmware: "The Tyros 4 update lacks the factory style tracks. See the Tyros 4 note on this page.",
-    unsupportedFirmware: "Unsupported firmware. Supported versions are Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04, PSR-S970 V1.06 and PSR-SX600 V1.03.",
+    tyrosCompleteRequired: "Use the Tyros 5 Complete ZIP to extract Tyros 5 styles with audio.",
+    unsupportedFirmware: "Unsupported firmware. Supported inputs are Tyros 5 Complete, Genos 1 V2.13, PSR-S950 V1.04, PSR-S970 V1.06 and PSR-SX600 V1.03.",
     zipLibrary: "Could not load the ZIP library. Check your connection.",
     workerUnavailable: "Your browser could not run the extraction.",
     extractFailed: "Could not extract the file. Check that it is a valid ZIP or supported Yamaha PRG."
@@ -1228,12 +1230,12 @@ const translations = {
     language: "Sprache",
     credit: "Erstellt mit Codex CLI",
     sourceCommit: "Quell-Commit",
-    intro: "Extrahieren Sie Styles aus der Firmware für Genos 1, Tyros5, PSR-S950, PSR-S970 oder PSR-SX600, oder packen Sie vorhandene Style-Dateien in eine ZIP-Datei.",
+    intro: "Extrahieren Sie Styles aus Tyros 5 Complete oder aus der Firmware für Genos 1, PSR-S950, PSR-S970 oder PSR-SX600. Sie können auch vorhandene Style-Dateien in eine ZIP-Datei packen.",
     findFirmware: "Firmware finden",
     instrumentModel: "Instrumentenmodell",
     modelExample: "Zum Beispiel PSR-S970",
     search: "Suchen",
-    yamahaResults: "Yamaha-Suchergebnisse",
+    searchResults: "Suchergebnisse für Downloads",
     webSearch: "Im Web nach Yamaha-Firmware suchen",
     megaAlternatives: "Keine ZIP-Datei gefunden? MEGA-Alternativen anzeigen",
     megaLinks: "MEGA-Alternativen",
@@ -1249,8 +1251,8 @@ const translations = {
     onYamaha: (model, version) => `${model} ${version} auf der Yamaha-Website`,
     useLink: "Link verwenden",
     useModelLink: model => `MEGA-Link für ${model} verwenden`,
-    searchMatches: count => count === 1 ? "Eine Yamaha-Seite gefunden." : `${count} Yamaha-Seiten gefunden.`,
-    noMatches: "Keine passenden Yamaha-Links. Versuchen Sie die Websuche oder einen MEGA-Link.",
+    searchMatches: count => count === 1 ? "Ein Download gefunden." : count + " Downloads gefunden.",
+    noMatches: "Keine passenden Downloads. Versuchen Sie die Websuche oder einen MEGA-Link.",
     readingFile: "Datei wird gelesen…",
     readingAudio: (index, total) => "Audio-Style " + index + " von " + total + " wird extrahiert…",
     readingFirmware: (index, total) => `Firmware ${index} von ${total} wird gelesen…`,
@@ -1273,7 +1275,8 @@ const translations = {
     invalidStyle: path => `Diese Datei enthält keinen MIDI-Header für Yamaha-Styles: ${path}`,
     missingStyles: "Die ZIP-Datei enthält keine PRG- oder Yamaha-Style-Dateien.",
     tyrosFirmware: "Das Tyros-4-Update enthält die Spuren der Werks-Styles nicht. Beachten Sie den Hinweis zu Tyros 4 auf dieser Seite.",
-    unsupportedFirmware: "Nicht unterstützte Firmware. Unterstützt werden Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04, PSR-S970 V1.06 und PSR-SX600 V1.03.",
+    tyrosCompleteRequired: "Verwenden Sie die ZIP-Datei Tyros 5 Complete, um Tyros-5-Styles mit Audio zu extrahieren.",
+    unsupportedFirmware: "Nicht unterstützte Firmware. Unterstützt werden Tyros 5 Complete, Genos 1 V2.13, PSR-S950 V1.04, PSR-S970 V1.06 und PSR-SX600 V1.03.",
     zipLibrary: "Die ZIP-Bibliothek konnte nicht geladen werden. Prüfen Sie Ihre Internetverbindung.",
     workerUnavailable: "Ihr Browser konnte die Dateien nicht extrahieren.",
     extractFailed: "Die Datei konnte nicht entpackt werden. Prüfen Sie, ob es eine gültige ZIP-Datei oder eine unterstützte Yamaha-PRG-Datei ist."
@@ -1282,12 +1285,12 @@ const translations = {
     language: "Langue",
     credit: "Créé avec Codex CLI",
     sourceCommit: "Commit source",
-    intro: "Extrayez les styles du micrologiciel du Genos 1, du Tyros5, du PSR-S950, du PSR-S970 ou du PSR-SX600, ou regroupez des fichiers de styles dans une archive ZIP.",
+    intro: "Extrayez les styles de Tyros 5 Complete ou du micrologiciel du Genos 1, du PSR-S950, du PSR-S970 ou du PSR-SX600. Vous pouvez aussi regrouper des fichiers de styles dans une archive ZIP.",
     findFirmware: "Trouver un micrologiciel",
     instrumentModel: "Modèle de l’instrument",
     modelExample: "Par exemple, PSR-S970",
     search: "Rechercher",
-    yamahaResults: "Résultats de recherche Yamaha",
+    searchResults: "Résultats de recherche de téléchargements",
     webSearch: "Rechercher un micrologiciel Yamaha sur le Web",
     megaAlternatives: "Vous ne trouvez pas de ZIP ? Afficher les liens MEGA",
     megaLinks: "Liens MEGA",
@@ -1303,8 +1306,8 @@ const translations = {
     onYamaha: (model, version) => `${model} ${version} sur le site Yamaha`,
     useLink: "Utiliser ce lien",
     useModelLink: model => `Utiliser le lien MEGA pour ${model}`,
-    searchMatches: count => count === 1 ? "Une page Yamaha trouvée." : `${count} pages Yamaha trouvées.`,
-    noMatches: "Aucun lien Yamaha correspondant. Essayez la recherche Web ou un lien MEGA.",
+    searchMatches: count => count === 1 ? "Un téléchargement trouvé." : count + " téléchargements trouvés.",
+    noMatches: "Aucun téléchargement correspondant. Essayez la recherche Web ou un lien MEGA.",
     readingFile: "Lecture du fichier…",
     readingAudio: (index, total) => "Extraction du style audio " + index + " sur " + total + "…",
     readingFirmware: (index, total) => `Lecture du micrologiciel ${index} sur ${total}…`,
@@ -1330,7 +1333,8 @@ const translations = {
     invalidStyle: path => `Ce fichier ne contient pas d’en-tête MIDI de style Yamaha : ${path}`,
     missingStyles: "Le ZIP ne contient aucun fichier PRG ni style Yamaha.",
     tyrosFirmware: "La mise à jour du Tyros 4 ne contient pas les pistes des styles d’usine. Consultez la note sur le Tyros 4 sur cette page.",
-    unsupportedFirmware: "Micrologiciel non pris en charge. Versions prises en charge : Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04, PSR-S970 V1.06 et PSR-SX600 V1.03.",
+    tyrosCompleteRequired: "Utilisez le ZIP Tyros 5 Complete pour extraire les styles Tyros 5 avec leur audio.",
+    unsupportedFirmware: "Micrologiciel non pris en charge. Fichiers pris en charge : Tyros 5 Complete, Genos 1 V2.13, PSR-S950 V1.04, PSR-S970 V1.06 et PSR-SX600 V1.03.",
     zipLibrary: "Impossible de charger la bibliothèque ZIP. Vérifiez votre connexion.",
     workerUnavailable: "Votre navigateur n’a pas pu effectuer l’extraction.",
     extractFailed: "Impossible d’extraire le fichier. Vérifiez qu’il s’agit d’un fichier ZIP valide ou d’un fichier PRG Yamaha pris en charge."
@@ -1376,8 +1380,7 @@ const firmwareCatalog = [
     mega: "https://mega.nz/file/68hkVK4Y#MrawvezoiicAwmnF8e38FTTYwzSNvPDuTwf056b357s" },
   { model: "PSR-SX600", version: "V1.03", aliases: ["SX-600", "SX600", "600"],
     yamaha: "https://usa.yamaha.com/support/updates/firm-psr-sx600.html" },
-  { model: "Tyros5", version: "V1.13", aliases: ["T5", "Tyros 5 Complete"],
-    yamaha: "https://usa.yamaha.com/support/updates/firm-tyros5.html",
+  { model: "Tyros5", aliases: ["T5", "Tyros 5 Complete"],
     megaTitle: "Tyros 5 Complete",
     mega: "https://mega.nz/file/epQAEC4J#KS4CYxz3qng684MzSDUaAW0MGrLhNbmOu361H_TVQWw" },
   { model: "Genos 1", version: "V2.13", aliases: ["Genos"],
@@ -1417,29 +1420,32 @@ function updateWebSearch() {
   webSearch.href = url.href;
 }
 
+function megaLinkRow(entry) {
+  const title = entry.megaTitle ?? entry.model;
+  const row = linkRow(translate("onMega", title), entry.mega);
+  const use = document.createElement("button");
+  use.type = "button";
+  use.className = "use-link";
+  use.textContent = translate("useLink");
+  use.setAttribute("aria-label", translate("useModelLink", title));
+  use.addEventListener("click", () => {
+    if (busy) return;
+    megaInput.value = entry.mega;
+    megaInput.focus();
+  });
+  row.append(use);
+  return row;
+}
+
 function renderMegaLinks() {
-  megaLinks.replaceChildren(...firmwareCatalog.filter(entry => entry.mega).map(entry => {
-    const title = entry.megaTitle ?? entry.model;
-    const row = linkRow(translate("onMega", title), entry.mega);
-    const use = document.createElement("button");
-    use.type = "button";
-    use.className = "use-link";
-    use.textContent = translate("useLink");
-    use.setAttribute("aria-label", translate("useModelLink", title));
-    use.addEventListener("click", () => {
-      if (busy) return;
-      megaInput.value = entry.mega;
-      megaInput.focus();
-    });
-    row.append(use);
-    return row;
-  }));
+  megaLinks.replaceChildren(...firmwareCatalog.filter(entry => entry.mega).map(megaLinkRow));
 }
 
 function renderSearchResults() {
   if (!searchMatches) return;
-  officialLinks.replaceChildren(...searchMatches.map(entry =>
-    linkRow(translate("onYamaha", entry.model, entry.version), entry.yamaha)));
+  officialLinks.replaceChildren(...searchMatches.map(entry => entry.yamaha
+    ? linkRow(translate("onYamaha", entry.model, entry.version), entry.yamaha)
+    : megaLinkRow(entry)));
   results.hidden = false;
   searchSummary.textContent = searchMatches.length
     ? translate("searchMatches", searchMatches.length)
