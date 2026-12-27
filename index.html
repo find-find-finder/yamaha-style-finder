@@ -49,7 +49,7 @@
       </select>
     </div>
     <h1>Yamaha Style Finder</h1>
-    <p data-i18n="intro">Extract styles from Genos 1, Tyros5, PSR-S950 or PSR-S970 firmware, or repack a collection of style files.</p>
+    <p data-i18n="intro">Extract styles from Genos 1, Tyros5, PSR-S950, PSR-S970 or PSR-SX600 firmware, or repack a collection of style files.</p>
   </header>
   <section aria-labelledby="search-heading">
     <h2 id="search-heading" data-i18n="findFirmware">Find firmware</h2>
@@ -117,6 +117,7 @@ const MAX_GENOS_PRG = 384 * 1024 * 1024;
 const MAX_EXPANDED = 160 * 1024 * 1024;
 const BTD_PART_TABLE = 804;
 const GENOS_PART_TABLE = 1236;
+const SX600_PART_TABLE = 1244;
 const PART_TABLE_LENGTH = 16 * 40;
 const SINT_HEADER = BTD_PART_TABLE + PART_TABLE_LENGTH;
 const FILE_RECORD = 44;
@@ -495,7 +496,7 @@ function requiredGroup(groups, id, length) {
   return group;
 }
 
-function* dspMessages(channel, dsp, genos) {
+function* dspMessages(channel, dsp, lowByteFirst) {
   requireThat(dsp.length === 11 || dsp.length === 75, "Ukjent OTS DSP-format.");
   const effect = dsp[2] * 256 + dsp[3];
   yield [...YAMAHA, 0x51, 8, channel, 0x11, 2, effect >> 7, effect & 127];
@@ -514,12 +515,11 @@ function* dspMessages(channel, dsp, genos) {
   for (let index = 0; index < 16; index++) {
     const high = dsp[43 + 2 * index], low = dsp[44 + 2 * index];
     if (high === 255 && low === 255) continue;
-    // Genos writes the low byte first in the Yamaha-specific override messages.
-    yield [...YAMAHA, 0x51, 8, channel, 0x12, 3, index, ...(genos ? [low, high] : [high, low])];
+    yield [...YAMAHA, 0x51, 8, channel, 0x12, 3, index, ...(lowByteFirst ? [low, high] : [high, low])];
   }
 }
 
-function makeOts(record, genos) {
+function makeOts(record, lowByteFirst) {
   const tracks = [];
   for (const groups of otsGroups(record)) {
     const track = new MidiTrack();
@@ -560,38 +560,38 @@ function makeOts(record, genos) {
       for (const [offset, bank, address] of PART_XG) sysex([...XG, bank, channel, address, part[offset]]);
     }
     for (const [channel, id] of PART_GROUPS.entries()) {
-      for (const message of dspMessages(channel, requiredGroup(groups, id + 2, 11), genos)) sysex(message);
+      for (const message of dspMessages(channel, requiredGroup(groups, id + 2, 11), lowByteFirst)) sysex(message);
     }
     tracks.push(track.finish(0));
   }
   return chunk("OTSc", concatenate(tracks));
 }
 
-function appendDrumSetup(track, block, view) {
+function appendDrumSetup(track, block, view, headerSize) {
   let offset = view.getUint32(12);
   if (!offset) return;
-  requireThat(offset >= GENOS_PART_TABLE + PART_TABLE_LENGTH && offset < block.length,
-    "Ugyldig peker til Genos-trommeoppsett.");
+  requireThat(offset >= headerSize && offset < block.length, "Ugyldig peker til trommeoppsett.");
   while (block[offset] === 0xf0) {
     const size = block[offset + 1];
     const end = offset + 2 + size;
     requireThat(size > 0 && end < block.length && block[end - 1] === 0xf7,
-      "Avkortet SysEx i Genos-trommeoppsettet.");
+      "Avkortet SysEx i trommeoppsettet.");
     track.event(400, concatenate([[0xf0], vlq(size), block.subarray(offset + 2, end)]));
     offset = end;
   }
-  requireThat(block[offset] === 0xff, "Genos-trommeoppsettet mangler sluttmarkør.");
+  requireThat(block[offset] === 0xff, "Trommeoppsettet mangler sluttmarkør.");
 }
 
 function rebuildStyle(block, name, otsRecord, partTable = BTD_PART_TABLE) {
   const view = viewOf(block);
-  const genos = partTable === GENOS_PART_TABLE;
+  const headerSize = partTable + PART_TABLE_LENGTH;
+  const hasDrumSetup = partTable !== BTD_PART_TABLE;
   const tracks = new Map();
   for (const [slot, section] of SLOTS.entries()) {
     const offset = view.getUint32(68 + 4 * slot);
     if (!offset) continue;
     const track = readChunk(block, view, offset);
-    requireThat(offset >= partTable + PART_TABLE_LENGTH && track.tag === "MTrk" && track.body < track.end,
+    requireThat(offset >= headerSize && track.tag === "MTrk" && track.body < track.end,
       "Ugyldig MTrk for " + section);
     tracks.set(slot, track);
   }
@@ -616,14 +616,14 @@ function rebuildStyle(block, name, otsRecord, partTable = BTD_PART_TABLE) {
     track.event(400, [0xc0 | channel, program]);
     for (const [position, cc] of MIX_CONTROLS) track.event(400, [controller, cc, block[offset + position]]);
   }
-  if (genos) appendDrumSetup(track, block, view);
+  if (hasDrumSetup) appendDrumSetup(track, block, view, headerSize);
   let tick = 7680;
   for (const [slot, { body, end }] of tracks) {
     track.event(tick, meta(6, ascii(SLOTS[slot])));
     tick = appendSection(track, block, body, end, tick);
   }
   const header = chunk("MThd", [0, 0, 0, 1, block[32], block[33]]);
-  return concatenate([header, track.finish(tick), casm, makeOts(otsRecord, genos)]);
+  return concatenate([header, track.finish(tick), casm, makeOts(otsRecord, hasDrumSetup)]);
 }
 
 function extractFirmware(data) {
@@ -649,6 +649,56 @@ function extractStyles(model, styles, records, partTable) {
   }
   files[model + "/extraction.csv"] = ascii(rows.join("\r\n") + "\r\n");
   return { model, files, count: styles.length };
+}
+
+function extractSx600(data) {
+  const head = byteText.decode(data.subarray(0, 0x400));
+  if (!head.startsWith("Installer\0") || head.slice(24, 28) !== "103\0" ||
+      !/\bBoot Program #4017\b/.test(head)) throw extractionError("unsupportedFirmware");
+
+  // Addresses verified in the V1.03 installer. The 108-byte English file record
+  // is followed by its localized copy, with the same folder ID and SINT size.
+  const directory = 0x349939e;
+  const nameRecordSize = 216;
+  const styleStartRow = 112;
+  const styleCount = 417;
+  const otsStart = 0x3315980;
+  let at = 0x1f29980;
+  const view = viewOf(data);
+  const names = new TextDecoder("utf-8", { fatal: true });
+  const readName = row => pathPart(names.decode(data.subarray(row, row + 92)).split("\0", 1)[0]);
+  requireThat(directory + (styleStartRow + styleCount) * nameRecordSize <= data.length &&
+    tagAt(data, directory) === "STYL" && readName(directory) === "STYLE", "Mangler SX600-stilkatalog.");
+  const categories = new Map();
+  const firstStyle = directory + styleStartRow * nameRecordSize;
+  for (let row = directory + nameRecordSize; row < firstStyle && data[row + 94] === 2; row += nameRecordSize) {
+    const id = view.getUint16(row + 92);
+    requireThat(!categories.has(id) && id === view.getUint16(row + 200), "Ugyldig SX600-kategori.");
+    categories.set(id, readName(row));
+  }
+  const paths = new Set();
+  const styles = [];
+  for (let index = 0; index < styleCount; index++) {
+    const row = firstStyle + index * nameRecordSize;
+    const name = readName(row);
+    const id = view.getUint16(row + 92);
+    const length = view.getUint32(row + 94);
+    const end = at + length;
+    requireThat(/\.(?:prs|sty|sst|fps|pcs|scp)$/i.test(name) && categories.has(id) &&
+      id === view.getUint16(row + 200) && length === view.getUint32(row + 202) &&
+      length >= SX600_PART_TABLE + PART_TABLE_LENGTH && end <= otsStart &&
+      tagAt(data, at) === "SINT" && view.getUint32(at + 4) === length,
+      "SX600-stilkatalogen stemmer ikke med SINT-blokken for " + name);
+    const path = categories.get(id) + "/" + name;
+    const key = path.toLowerCase();
+    requireThat(!paths.has(key), "Duplikat SX600-stil: " + path);
+    paths.add(key);
+    styles.push({ at, block: data.subarray(at, end), name, path, audio: false });
+    at = Math.ceil(end / 4) * 4;
+  }
+  const ots = data.subarray(otsStart, directory);
+  const records = otsRecords(ots, byteText.decode(ots), viewOf(ots), styleCount);
+  return extractStyles("PSR-SX600", styles, records, SX600_PART_TABLE);
 }
 
 function isExt2(data) {
@@ -812,7 +862,7 @@ function extractGenos(image, zipLibrary) {
 
 function buildZip(data, zipLibrary, progress) {
   const tag = tagAt(data, 0);
-  const isPrg = tag.startsWith("BTD") || tag.startsWith("BTS") || isExt2(data);
+  const isPrg = tag.startsWith("BTD") || tag.startsWith("BTS") || tag === "Inst" || isExt2(data);
   let total = 0;
   const firmware = isPrg ? { "firmware.prg": data } : zipLibrary.unzipSync(data, {
     filter(entry) {
@@ -837,7 +887,7 @@ function buildZip(data, zipLibrary, progress) {
         extracted = extractGenos(prg, zipLibrary);
       } else {
         if (prg.length > MAX_PRG) throw extractionError("archiveTooLarge");
-        extracted = extractFirmware(prg);
+        extracted = tagAt(prg, 0) === "Inst" ? extractSx600(prg) : extractFirmware(prg);
       }
     } catch (error) {
       if (error.feedback) throw error;
@@ -900,7 +950,7 @@ self.onmessage = ({ data }) => {
 const translations = {
   en: {
     language: "Language",
-    intro: "Extract styles from Genos 1, Tyros5, PSR-S950 or PSR-S970 firmware, or repack a collection of style files.",
+    intro: "Extract styles from Genos 1, Tyros5, PSR-S950, PSR-S970 or PSR-SX600 firmware, or repack a collection of style files.",
     findFirmware: "Find firmware",
     instrumentModel: "Instrument model",
     modelExample: "For example, PSR-S970",
@@ -941,14 +991,14 @@ const translations = {
     invalidStyle: path => `This file has no Yamaha style MIDI header: ${path}`,
     missingStyles: "The ZIP contains no PRG or Yamaha style files.",
     tyrosFirmware: "The Tyros 4 update lacks the factory style tracks. See the Tyros 4 note on this page.",
-    unsupportedFirmware: "Unsupported firmware. Supported versions are Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04 and PSR-S970 V1.06.",
+    unsupportedFirmware: "Unsupported firmware. Supported versions are Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04, PSR-S970 V1.06 and PSR-SX600 V1.03.",
     zipLibrary: "Could not load the ZIP library. Check your connection.",
     workerUnavailable: "Your browser could not run the extraction.",
     extractFailed: "Could not extract the file. Check that it is a valid ZIP or supported Yamaha PRG."
   },
   de: {
     language: "Sprache",
-    intro: "Extrahieren Sie Styles aus der Firmware für Genos 1, Tyros5, PSR-S950 oder PSR-S970, oder packen Sie vorhandene Style-Dateien in eine ZIP-Datei.",
+    intro: "Extrahieren Sie Styles aus der Firmware für Genos 1, Tyros5, PSR-S950, PSR-S970 oder PSR-SX600, oder packen Sie vorhandene Style-Dateien in eine ZIP-Datei.",
     findFirmware: "Firmware finden",
     instrumentModel: "Instrumentenmodell",
     modelExample: "Zum Beispiel PSR-S970",
@@ -989,14 +1039,14 @@ const translations = {
     invalidStyle: path => `Diese Datei enthält keinen MIDI-Header für Yamaha-Styles: ${path}`,
     missingStyles: "Die ZIP-Datei enthält keine PRG- oder Yamaha-Style-Dateien.",
     tyrosFirmware: "Das Tyros-4-Update enthält die Spuren der Werks-Styles nicht. Beachten Sie den Hinweis zu Tyros 4 auf dieser Seite.",
-    unsupportedFirmware: "Nicht unterstützte Firmware. Unterstützt werden Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04 und PSR-S970 V1.06.",
+    unsupportedFirmware: "Nicht unterstützte Firmware. Unterstützt werden Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04, PSR-S970 V1.06 und PSR-SX600 V1.03.",
     zipLibrary: "Die ZIP-Bibliothek konnte nicht geladen werden. Prüfen Sie Ihre Internetverbindung.",
     workerUnavailable: "Ihr Browser konnte die Dateien nicht extrahieren.",
     extractFailed: "Die Datei konnte nicht entpackt werden. Prüfen Sie, ob es eine gültige ZIP-Datei oder eine unterstützte Yamaha-PRG-Datei ist."
   },
   fr: {
     language: "Langue",
-    intro: "Extrayez les styles du micrologiciel du Genos 1, du Tyros5, du PSR-S950 ou du PSR-S970, ou regroupez des fichiers de styles dans une archive ZIP.",
+    intro: "Extrayez les styles du micrologiciel du Genos 1, du Tyros5, du PSR-S950, du PSR-S970 ou du PSR-SX600, ou regroupez des fichiers de styles dans une archive ZIP.",
     findFirmware: "Trouver un micrologiciel",
     instrumentModel: "Modèle de l’instrument",
     modelExample: "Par exemple, PSR-S970",
@@ -1040,7 +1090,7 @@ const translations = {
     invalidStyle: path => `Ce fichier ne contient pas d’en-tête MIDI de style Yamaha : ${path}`,
     missingStyles: "Le ZIP ne contient aucun fichier PRG ni style Yamaha.",
     tyrosFirmware: "La mise à jour du Tyros 4 ne contient pas les pistes des styles d’usine. Consultez la note sur le Tyros 4 sur cette page.",
-    unsupportedFirmware: "Micrologiciel non pris en charge. Versions prises en charge : Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04 et PSR-S970 V1.06.",
+    unsupportedFirmware: "Micrologiciel non pris en charge. Versions prises en charge : Genos 1 V2.13, Tyros5 V1.13, PSR-S950 V1.04, PSR-S970 V1.06 et PSR-SX600 V1.03.",
     zipLibrary: "Impossible de charger la bibliothèque ZIP. Vérifiez votre connexion.",
     workerUnavailable: "Votre navigateur n’a pas pu effectuer l’extraction.",
     extractFailed: "Impossible d’extraire le fichier. Vérifiez qu’il s’agit d’un fichier ZIP valide ou d’un fichier PRG Yamaha pris en charge."
@@ -1080,6 +1130,8 @@ const firmwareCatalog = [
   { model: "PSR-S970", version: "V1.06", aliases: ["PSR-970", "S970", "970"],
     yamaha: "https://usa.yamaha.com/support/updates/firm-psr-s970.html",
     mega: "https://mega.nz/file/68hkVK4Y#MrawvezoiicAwmnF8e38FTTYwzSNvPDuTwf056b357s" },
+  { model: "PSR-SX600", version: "V1.03", aliases: ["SX-600", "SX600", "600"],
+    yamaha: "https://usa.yamaha.com/support/updates/firm-psr-sx600.html" },
   { model: "Tyros5", version: "V1.13", aliases: ["T5"],
     yamaha: "https://usa.yamaha.com/support/updates/firm-tyros5.html",
     mega: "https://mega.nz/file/H1IRkZRb#bOq_YG7xObJM1HQNmj8dHg0zn-DVzyva0n3u5MtV4t0" },
@@ -1121,7 +1173,7 @@ function updateWebSearch() {
 }
 
 function renderMegaLinks() {
-  megaLinks.replaceChildren(...firmwareCatalog.map(entry => {
+  megaLinks.replaceChildren(...firmwareCatalog.filter(entry => entry.mega).map(entry => {
     const row = linkRow(translate("onMega", entry.model), entry.mega);
     const use = document.createElement("button");
     use.type = "button";
