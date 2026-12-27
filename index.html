@@ -94,7 +94,7 @@
     <p id="error" class="feedback error" role="alert"></p>
     <a id="download" class="download" download="Yamaha-styles.zip" hidden data-i18n="download">Download styles as ZIP</a>
   </section>
-  <p data-i18n="browserNote">Your browser processes the files. Firmware extraction includes the MIDI portion of audio styles.</p>
+  <p data-i18n="browserNote">Your browser processes the files. For each complete .aus style with compatible audio, the ZIP groups the original, a MIDI style with its One Touch Settings, and the section WAVs. Firmware extraction yields the MIDI portion of audio styles.</p>
   <p data-i18n="tyrosCoverage">Tyros 5 has 486 of the 500 Tyros 4 styles under the same names. Another 13 appear on the PSR-S950, PSR-S970, Genos or SX900. GayGordons is the only style without a name match. For 490 of the 500 styles, the closest main section shares at least 80% of its notes when drums are excluded.</p>
 </main>
 
@@ -902,6 +902,91 @@ function buildZip(data, zipLibrary, progress) {
   return { zip: zipLibrary.zipSync(files, { level: 3 }), count, models };
 }
 
+function* audioChunks(data, view, start, end) {
+  while (start < end) {
+    const item = readChunk(data, view, start, end);
+    yield item;
+    start = item.end;
+  }
+}
+
+function readAudioStyle(data) {
+  const view = viewOf(data);
+  const children = (start, end) => new Map(
+    Array.from(audioChunks(data, view, start, end), item => [item.tag, item]));
+  const fieldText = (item, skip = 0) =>
+    byteText.decode(data.subarray(item.body + skip, item.end)).split("\0", 1)[0];
+  const top = Array.from(audioChunks(data, view, 0, data.length));
+  const assembly = top.find(item => item.tag === "AASM");
+  const audioFiles = top.find(item => item.tag === "AFil");
+  requireThat(assembly && audioFiles, "Missing audio assembly or audio files.");
+  const sectionByClip = new Map();
+  const sectionNames = new Set();
+  for (const item of audioChunks(data, view, assembly.body, assembly.end)) {
+    if (item.tag !== "ASEG") continue;
+    const fields = children(item.body, item.end);
+    const declaration = fields.get("Adec"), table = fields.get("Atab");
+    requireThat(declaration && table, "Missing audio section mapping.");
+    const section = pathPart(fieldText(declaration));
+    const clip = fieldText(table, 10);
+    const key = section.toLowerCase();
+    requireThat(clip && !sectionNames.has(key), "Invalid audio section name.");
+    sectionNames.add(key);
+    if (!sectionByClip.has(clip)) sectionByClip.set(clip, []);
+    sectionByClip.get(clip).push(section);
+  }
+
+  const tracks = [];
+  for (const item of audioChunks(data, view, audioFiles.body, audioFiles.end)) {
+    if (item.tag !== "ADSg") continue;
+    const fields = children(item.body, item.end);
+    const name = fields.get("ANdc"), waveform = fields.get("AWav");
+    requireThat(name && waveform && waveform.end - waveform.body >= 4 &&
+      tagAt(data, waveform.body) === "WAVE", "Missing waveform marker.");
+    const clip = fieldText(name);
+    const sections = sectionByClip.get(clip);
+    if (!sections) continue;
+    // WAVE is a four-byte marker inside AWav, followed by length-prefixed chunks.
+    const waveFields = children(waveform.body + 4, waveform.end);
+    const format = waveFields.get("Afmt"), pcm = waveFields.get("Adat");
+    requireThat(format && pcm && format.end - format.body === 16, "Missing audio format or samples.");
+    const kind = view.getUint16(format.body);
+    const channels = view.getUint16(format.body + 2);
+    const rate = view.getUint32(format.body + 4);
+    const byteRate = view.getUint32(format.body + 8);
+    const align = view.getUint16(format.body + 12);
+    const bits = view.getUint16(format.body + 14);
+    const bytes = data.subarray(pcm.body, pcm.end);
+    requireThat(kind === 1 && bits === 16 && (channels === 1 || channels === 2) &&
+      rate > 0 && align === channels * 2 && byteRate === rate * align &&
+      bytes.length > 0 && bytes.length % align === 0, "Unsupported audio format.");
+    for (const section of sections) tracks.push({ section, channels, rate, bytes });
+    sectionByClip.delete(clip);
+  }
+  requireThat(tracks.length > 0 && sectionByClip.size === 0, "Missing audio section data.");
+  const midi = top.filter(item => item.tag !== "AASM" && item.tag !== "AFil")
+    .map(item => data.subarray(item.body - 8, item.end));
+  return { midi, tracks };
+}
+
+function pcmWave({ channels, rate, bytes }) {
+  const header = new Uint8Array(44);
+  const view = viewOf(header);
+  header.set(ascii("RIFF"), 0);
+  header.set(ascii("WAVEfmt "), 8);
+  header.set(ascii("data"), 36);
+  view.setUint32(4, bytes.length + 36, true);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * channels * 2, true);
+  view.setUint16(32, channels * 2, true);
+  view.setUint16(34, 16, true);
+  view.setUint32(40, bytes.length, true);
+  return concatenate([header, bytes]);
+}
+
 function repackStyles(data, zipLibrary, progress) {
   const paths = new Map();
   const normalizedPaths = new Set();
@@ -920,15 +1005,51 @@ function repackStyles(data, zipLibrary, progress) {
     }
   });
   const files = {};
-  for (const [name, bytes] of Object.entries(styles)) {
+  let waveCount = 0;
+  let skippedAudio = 0;
+  const entries = Object.entries(styles);
+  for (const [name, bytes] of entries) {
     const path = paths.get(name);
     if (tagAt(bytes, 0) !== "MThd") throw extractionError("invalidStyle", path);
-    files[path] = bytes;
+    if (!/\.aus$/i.test(path)) {
+      files[path] = bytes;
+      continue;
+    }
+    let extracted;
+    let styleName;
+    try {
+      styleName = pathPart(path.split("/").at(-1).slice(0, -4));
+      extracted = readAudioStyle(bytes);
+    } catch (error) {
+      console.warn(path, error.message);
+      files[path] = bytes;
+      skippedAudio++;
+      continue;
+    }
+    const { midi, tracks } = extracted;
+    const folder = path.slice(0, -4) + "/";
+    const originalPath = folder + path.split("/").at(-1);
+    const midiPath = folder + styleName + ".sty";
+    const waveSize = tracks.reduce((size, track) => size + 44 + track.bytes.length, 0);
+    const addedSize = waveSize + midi.reduce((size, item) => size + item.length, 0);
+    if (total + addedSize > 2 * MAX_PRG || [originalPath, midiPath].some(
+        name => normalizedPaths.has(name.toLowerCase()))) {
+      files[path] = bytes;
+      skippedAudio++;
+      continue;
+    }
+    total += addedSize;
+    files[originalPath] = bytes;
+    files[midiPath] = concatenate(midi);
+    for (const track of tracks) {
+      files[folder + "Audio/" + track.section + ".wav"] = pcmWave(track);
+      waveCount++;
+    }
   }
-  const count = Object.keys(files).length;
+  const count = entries.length;
   if (!count) throw extractionError("missingStyles");
   progress("packing", count);
-  return { zip: zipLibrary.zipSync(files, { level: 3 }), count, models: [] };
+  return { zip: zipLibrary.zipSync(files, { level: 3 }), count, models: [], waveCount, skippedAudio };
 }
 
 self.onmessage = ({ data }) => {
@@ -965,7 +1086,7 @@ const translations = {
     localFile: "Local ZIP with firmware or styles, or a PRG file",
     extract: "Extract",
     download: "Download styles as ZIP",
-    browserNote: "Your browser processes the files. Firmware extraction includes the MIDI portion of audio styles.",
+    browserNote: "Your browser processes the files. For each complete .aus style with compatible audio, the ZIP groups the original, a MIDI style with its One Touch Settings, and the section WAVs. Firmware extraction yields the MIDI portion of audio styles.",
     tyrosCoverage: "Tyros 5 has 486 of the 500 Tyros 4 styles under the same names. Another 13 appear on the PSR-S950, PSR-S970, Genos or SX900. GayGordons is the only style without a name match. For 490 of the 500 styles, the closest main section shares at least 80% of its notes when drums are excluded.",
     onMega: model => `${model} on MEGA`,
     onYamaha: (model, version) => `${model} ${version} on Yamaha's website`,
@@ -977,6 +1098,9 @@ const translations = {
     readingFirmware: (index, total) => `Reading firmware ${index} of ${total}…`,
     packing: count => count === 1 ? "Packing one style into a ZIP…" : `Packing ${count} styles into a ZIP…`,
     ready: (count, source) => `${count} ${count === 1 ? "style" : "styles"} ${source ? `from ${source} ` : ""}ready to download.`,
+    wavesReady: count => count === 1 ? "Includes one WAV file." : "Includes " + count + " WAV files.",
+    audioSkipped: count => count === 1 ? "One original .aus file was kept without separate WAV files." :
+      count + " original .aus files were kept without separate WAV files.",
     connectingMega: "Connecting to MEGA…",
     downloadingMega: name => `Downloading ${name} from MEGA…`,
     megaLinkError: "Enter a MEGA link to a single file, including the full key after #.",
@@ -1013,7 +1137,7 @@ const translations = {
     localFile: "Lokale ZIP-Datei mit Firmware oder Styles, oder eine PRG-Datei",
     extract: "Extrahieren",
     download: "Styles als ZIP herunterladen",
-    browserNote: "Ihr Browser verarbeitet die Dateien. Beim Extrahieren aus der Firmware wird der MIDI-Teil von Audio-Styles übernommen.",
+    browserNote: "Ihr Browser verarbeitet die Dateien. Für jeden vollständigen .aus-Style mit kompatiblem Audio enthält die ZIP-Datei das Original, einen MIDI-Style mit One Touch Settings und die WAV-Dateien der Abschnitte. Beim Extrahieren aus der Firmware wird der MIDI-Teil von Audio-Styles übernommen.",
     tyrosCoverage: "486 der 500 Tyros-4-Styles finden sich unter demselben Namen auf dem Tyros 5. Weitere 13 gibt es auf dem PSR-S950, PSR-S970, Genos oder SX900. Nur für GayGordons gibt es keinen Namenstreffer. Bei 490 der 500 Styles stimmen im ähnlichsten Main-Abschnitt mindestens 80 % der Noten überein, wenn das Schlagzeug ausgeklammert wird.",
     onMega: model => `${model} auf MEGA`,
     onYamaha: (model, version) => `${model} ${version} auf der Yamaha-Website`,
@@ -1025,6 +1149,9 @@ const translations = {
     readingFirmware: (index, total) => `Firmware ${index} von ${total} wird gelesen…`,
     packing: count => count === 1 ? "Ein Style wird in eine ZIP-Datei gepackt…" : `${count} Styles werden in eine ZIP-Datei gepackt…`,
     ready: (count, source) => `${count} ${count === 1 ? "Style" : "Styles"} ${source ? `aus ${source} ` : ""}zum Download bereit.`,
+    wavesReady: count => count === 1 ? "Eine WAV-Datei enthalten." : count + " WAV-Dateien enthalten.",
+    audioSkipped: count => count === 1 ? "Eine .aus-Originaldatei wurde ohne separate WAV-Dateien übernommen." :
+      count + " .aus-Originaldateien wurden ohne separate WAV-Dateien übernommen.",
     connectingMega: "Verbindung zu MEGA wird hergestellt…",
     downloadingMega: name => `${name} wird von MEGA heruntergeladen…`,
     megaLinkError: "Geben Sie einen MEGA-Link zu einer einzelnen Datei mit dem vollständigen Schlüssel nach # ein.",
@@ -1061,7 +1188,7 @@ const translations = {
     localFile: "Fichier ZIP local contenant un micrologiciel ou des styles, ou fichier PRG",
     extract: "Extraire",
     download: "Télécharger les styles au format ZIP",
-    browserNote: "Votre navigateur traite les fichiers. L’extraction du micrologiciel inclut la partie MIDI des styles audio.",
+    browserNote: "Votre navigateur traite les fichiers. Pour chaque style .aus complet dont l’audio est compatible, le ZIP regroupe l’original, un style MIDI avec ses réglages One Touch Setting et les fichiers WAV des sections. L’extraction du micrologiciel inclut la partie MIDI des styles audio.",
     tyrosCoverage: "Le Tyros 5 propose 486 des 500 styles du Tyros 4 sous le même nom. Treize autres figurent sur le PSR-S950, le PSR-S970, le Genos ou le SX900. Seul GayGordons n’a pas d’équivalent portant le même nom. Pour 490 des 500 styles, la section Main la plus proche partage au moins 80 % de ses notes, hors batterie.",
     onMega: model => `${model} sur MEGA`,
     onYamaha: (model, version) => `${model} ${version} sur le site Yamaha`,
@@ -1076,6 +1203,9 @@ const translations = {
       const noun = count === 1 ? "style" : "styles";
       return `${count} ${noun} ${source ? `(${source}) ` : ""}${count === 1 ? "prêt" : "prêts"} à télécharger.`;
     },
+    wavesReady: count => count === 1 ? "Un fichier WAV inclus." : count + " fichiers WAV inclus.",
+    audioSkipped: count => count === 1 ? "Un fichier .aus d’origine a été conservé sans fichiers WAV séparés." :
+      count + " fichiers .aus d’origine ont été conservés sans fichiers WAV séparés.",
     connectingMega: "Connexion à MEGA…",
     downloadingMega: name => `Téléchargement de ${name} depuis MEGA…`,
     megaLinkError: "Saisissez un lien MEGA vers un fichier unique, avec la clé complète après #.",
@@ -1203,8 +1333,11 @@ function renderSearchResults() {
 function renderFeedback() {
   const [key, ...values] = statusMessage;
   if (key === "ready") {
-    const [count, models] = values;
-    status.textContent = translate(key, count, new Intl.ListFormat(language).format(models));
+    const [count, models, waveCount, skippedAudio] = values;
+    const messages = [translate(key, count, new Intl.ListFormat(language).format(models))];
+    if (waveCount) messages.push(translate("wavesReady", waveCount));
+    if (skippedAudio) messages.push(translate("audioSkipped", skippedAudio));
+    status.textContent = messages.join(" ");
   } else status.textContent = translate(key, ...values);
   errorOutput.textContent = translate(...errorMessage);
 }
@@ -1339,11 +1472,11 @@ async function run(readSource) {
   try {
     const input = await readSource();
     if (!input.byteLength || input.byteLength > maxInput) throw pageError(["fileSize"]);
-    const { zip, count, models } = await extractInWorker(input);
+    const { zip, count, models, waveCount, skippedAudio } = await extractInWorker(input);
     resultUrl = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
     download.href = resultUrl;
     download.hidden = false;
-    setStatus("ready", count, models);
+    setStatus("ready", count, models, waveCount, skippedAudio);
   } catch (error) {
     if (error.message !== error.feedback?.[0]) console.error(error);
     errorMessage = error.feedback ?? ["extractFailed"];
