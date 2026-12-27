@@ -38,6 +38,8 @@
   details { border-top: 1px solid #dce3dd; margin-top: 1rem; padding-top: .8rem; }
   summary { cursor: pointer; font-weight: 650; }
   .use-link { padding: .15rem .4rem; font-size: .86rem; font-weight: 550; background: #f2f6f3; color: #225441; }
+  footer { display: flex; flex-wrap: wrap; gap: .25rem .8rem; margin-top: 1.5rem;
+    padding-top: .7rem; border-top: 1px solid #d0dbd1; color: #4b5952; font-size: .85rem; }
 </style>
 <main>
   <header>
@@ -94,8 +96,15 @@
     <p id="error" class="feedback error" role="alert"></p>
     <a id="download" class="download" download="Yamaha-styles.zip" hidden data-i18n="download">Download styles as ZIP</a>
   </section>
-  <p data-i18n="browserNote">Your browser processes the files. For each complete .aus style with compatible audio, the ZIP groups the original, a MIDI style with its One Touch Settings, and the section WAVs. Firmware extraction yields the MIDI portion of audio styles.</p>
+  <p data-i18n="browserNote">Your browser processes the files. Tyros 5 Complete includes all 541 styles and the WAVs for all 40 audio styles. For other archives, the ZIP groups each compatible .aus file with its MIDI style, One Touch Settings and section WAVs. Firmware alone provides MIDI and One Touch Settings.</p>
   <p data-i18n="tyrosCoverage">Tyros 5 has 486 of the 500 Tyros 4 styles under the same names. Another 13 appear on the PSR-S950, PSR-S970, Genos or SX900. GayGordons is the only style without a name match. For 490 of the 500 styles, the closest main section shares at least 80% of its notes when drums are excluded.</p>
+  <footer>
+    <span data-i18n="credit">Built with Codex CLI</span>
+    <span id="source-version" hidden>
+      <span data-i18n="sourceCommit">Source commit</span>
+      <a id="source-commit"></a> · <time id="source-time"></time>
+    </span>
+  </footer>
 </main>
 
 <!-- The worker is kept here so this example can be opened as one HTML file. -->
@@ -114,6 +123,8 @@ const MODELS = {
 };
 const MAX_PRG = 128 * 1024 * 1024;
 const MAX_GENOS_PRG = 384 * 1024 * 1024;
+const MAX_COMPLETE_AUDIO = 768 * 1024 * 1024;
+const COMPLETE_MANIFEST = "tyros5-complete.json";
 const MAX_EXPANDED = 160 * 1024 * 1024;
 const BTD_PART_TABLE = 804;
 const GENOS_PART_TABLE = 1236;
@@ -626,29 +637,36 @@ function rebuildStyle(block, name, otsRecord, partTable = BTD_PART_TABLE) {
   return concatenate([header, track.finish(tick), casm, makeOts(otsRecord, hasDrumSetup)]);
 }
 
-function extractFirmware(data) {
+function extractFirmware(data, completeAudio = false) {
   const { model, content } = decodeFirmware(data);
   const text = byteText.decode(content);
   const view = viewOf(content);
   const styles = namedStyles(content, text, view);
   const records = otsRecords(content, text, view, styles.length);
-  return extractStyles(model, styles, records, BTD_PART_TABLE);
+  return extractStyles(model, styles, records, BTD_PART_TABLE, completeAudio);
 }
 
-function extractStyles(model, styles, records, partTable) {
+function extractStyles(model, styles, records, partTable, completeAudio = false) {
   const files = {};
+  const audioStyles = [];
   const rows = ["firmware_name,output_file,rom_offset,audio_style_midi_only"];
   const csvField = value => /[",\n\r]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
   for (const [index, { at, block, name, path, audio }] of styles.entries()) {
+    let output = path;
+    if (audio && completeAudio) {
+      const folder = path.slice(0, -4) + "/";
+      output = folder + path.split("/").at(-1);
+      audioStyles.push({ output, source: folder + name, folder, block });
+    }
     try {
-      files[model + "/" + path] = rebuildStyle(block, name, records[index], partTable);
+      files[model + "/" + output] = rebuildStyle(block, name, records[index], partTable);
     } catch (error) {
       throw new Error(name + ": " + error.message);
     }
-    rows.push([name, path, "0x" + at.toString(16).toUpperCase(), audio ? "1" : "0"].map(csvField).join(","));
+    rows.push([name, output, "0x" + at.toString(16).toUpperCase(), audio && !completeAudio ? "1" : "0"].map(csvField).join(","));
   }
   files[model + "/extraction.csv"] = ascii(rows.join("\r\n") + "\r\n");
-  return { model, files, count: styles.length };
+  return { model, files, count: styles.length, audioStyles };
 }
 
 function extractSx600(data) {
@@ -863,6 +881,10 @@ function extractGenos(image, zipLibrary) {
 function buildZip(data, zipLibrary, progress) {
   const tag = tagAt(data, 0);
   const isPrg = tag.startsWith("BTD") || tag.startsWith("BTS") || tag === "Inst" || isExt2(data);
+  if (!isPrg) {
+    const manifest = zipEntry(data, zipLibrary, COMPLETE_MANIFEST, 1024);
+    if (manifest) return buildCompleteTyros(data, zipLibrary, progress, manifest);
+  }
   let total = 0;
   const firmware = isPrg ? { "firmware.prg": data } : zipLibrary.unzipSync(data, {
     filter(entry) {
@@ -922,6 +944,7 @@ function readAudioStyle(data) {
   requireThat(assembly && audioFiles, "Missing audio assembly or audio files.");
   const sectionByClip = new Map();
   const sectionNames = new Set();
+  const references = [];
   for (const item of audioChunks(data, view, assembly.body, assembly.end)) {
     if (item.tag !== "ASEG") continue;
     const fields = children(item.body, item.end);
@@ -932,6 +955,7 @@ function readAudioStyle(data) {
     const key = section.toLowerCase();
     requireThat(clip && !sectionNames.has(key), "Invalid audio section name.");
     sectionNames.add(key);
+    references.push(data.subarray(table.body - 8, table.end));
     if (!sectionByClip.has(clip)) sectionByClip.set(clip, []);
     sectionByClip.get(clip).push(section);
   }
@@ -966,7 +990,7 @@ function readAudioStyle(data) {
   requireThat(tracks.length > 0 && sectionByClip.size === 0, "Missing audio section data.");
   const midi = top.filter(item => item.tag !== "AASM" && item.tag !== "AFil")
     .map(item => data.subarray(item.body - 8, item.end));
-  return { midi, tracks };
+  return { midi, tracks, references };
 }
 
 function pcmWave({ channels, rate, bytes }) {
@@ -985,6 +1009,83 @@ function pcmWave({ channels, rate, bytes }) {
   view.setUint16(34, 16, true);
   view.setUint32(40, bytes.length, true);
   return concatenate([header, bytes]);
+}
+
+function zipEntry(data, zipLibrary, name, limit) {
+  let seen = false;
+  return zipLibrary.unzipSync(data, {
+    filter(entry) {
+      if (entry.name !== name) return false;
+      requireThat(!seen && entry.originalSize > 0 && entry.originalSize <= limit,
+        "Invalid ZIP entry: " + name);
+      seen = true;
+      return true;
+    }
+  })[name];
+}
+
+function checkAudioReferences(block, references) {
+  const text = byteText.decode(block);
+  const trailer = text.indexOf("X:/Style/");
+  const actual = new Set(references.map(reference => byteText.decode(reference)));
+  requireThat(trailer !== -1 && references.length === 15 && actual.size === 15,
+    "Missing Tyros5 audio references.");
+  for (let at = text.indexOf("Atab", trailer); at !== -1; at = text.indexOf("Atab", at + 105)) {
+    requireThat(actual.delete(text.slice(at, at + 105)), "Audio references do not match Tyros5 firmware.");
+  }
+  requireThat(actual.size === 0, "Audio references do not match Tyros5 firmware.");
+}
+
+function buildCompleteTyros(data, zipLibrary, progress, manifest) {
+  const details = JSON.parse(byteText.decode(manifest));
+  requireThat(details?.format === "tyros5-complete" && details.version === 1,
+    "Unsupported Tyros 5 Complete archive.");
+  const firmwareArchive = zipEntry(data, zipLibrary, "Tyros5_v113.zip", MAX_PRG);
+  requireThat(firmwareArchive, "Missing Tyros5_v113.zip in Tyros 5 Complete.");
+  const firmware = zipEntry(firmwareArchive, zipLibrary, "TYROS5SETUP.PRG", MAX_PRG);
+  requireThat(firmware, "Missing TYROS5SETUP.PRG in Tyros5_v113.zip.");
+  progress("readingFirmware", 1, 1);
+  const { model, count, files, audioStyles } = extractFirmware(firmware, true);
+  requireThat(model === "Tyros5" && count === 541 && audioStyles.length === 40,
+    "This archive does not contain the expected Tyros5 style bank.");
+
+  // Compress each style before reading the next so the uncompressed audio stays bounded.
+  const parts = [];
+  let finished = false;
+  const zip = new zipLibrary.Zip((error, bytes, final) => {
+    if (error) throw error;
+    if (bytes.length) parts.push(bytes);
+    finished = final;
+  });
+  function add(path, bytes) {
+    const entry = new zipLibrary.ZipDeflate(path, { level: 1 });
+    zip.add(entry);
+    entry.push(bytes, true);
+  }
+  let waveCount = 0;
+  let audioSize = 0;
+  for (const [index, { output, source, folder, block }] of audioStyles.entries()) {
+    progress("readingAudio", index + 1, audioStyles.length);
+    const fullPath = model + "/" + source;
+    const bytes = zipEntry(data, zipLibrary, fullPath, 32 * 1024 * 1024);
+    requireThat(bytes && tagAt(bytes, 0) === "MThd", "Missing or invalid audio style: " + fullPath);
+    const { midi, tracks, references } = readAudioStyle(bytes);
+    checkAudioReferences(block, references);
+    requireThat(tracks.length === 15, "Expected 15 audio sections in " + fullPath);
+    audioSize += bytes.length + tracks.reduce((size, track) => size + track.bytes.length + 44, 0);
+    if (audioSize > 2 * MAX_COMPLETE_AUDIO) throw extractionError("archiveTooLarge");
+    files[model + "/" + output] = concatenate(midi);
+    add(fullPath, bytes);
+    for (const track of tracks) {
+      add(model + "/" + folder + "Audio/" + track.section + ".wav", pcmWave(track));
+      waveCount++;
+    }
+  }
+  progress("packing", count);
+  for (const [path, bytes] of Object.entries(files)) add(path, bytes);
+  zip.end();
+  requireThat(finished, "The Tyros 5 Complete ZIP did not finish.");
+  return { zip: new Blob(parts, { type: "application/zip" }), count, models: [model], waveCount };
 }
 
 function repackStyles(data, zipLibrary, progress) {
@@ -1060,7 +1161,7 @@ self.onmessage = ({ data }) => {
       throw extractionError("zipLibrary");
     }
     const result = buildZip(new Uint8Array(data), self.fflate, (...progress) => self.postMessage({ progress }));
-    self.postMessage(result, [result.zip.buffer]);
+    self.postMessage(result, ArrayBuffer.isView(result.zip) ? [result.zip.buffer] : []);
   } catch (error) {
     self.postMessage({ error: error.feedback ?? ["extractFailed"], detail: error.message });
   }
@@ -1071,6 +1172,8 @@ self.onmessage = ({ data }) => {
 const translations = {
   en: {
     language: "Language",
+    credit: "Built with Codex CLI",
+    sourceCommit: "Source commit",
     intro: "Extract styles from Genos 1, Tyros5, PSR-S950, PSR-S970 or PSR-SX600 firmware, or repack a collection of style files.",
     findFirmware: "Find firmware",
     instrumentModel: "Instrument model",
@@ -1086,7 +1189,7 @@ const translations = {
     localFile: "Local ZIP with firmware or styles, or a PRG file",
     extract: "Extract",
     download: "Download styles as ZIP",
-    browserNote: "Your browser processes the files. For each complete .aus style with compatible audio, the ZIP groups the original, a MIDI style with its One Touch Settings, and the section WAVs. Firmware extraction yields the MIDI portion of audio styles.",
+    browserNote: "Your browser processes the files. Tyros 5 Complete includes all 541 styles and the WAVs for all 40 audio styles. For other archives, the ZIP groups each compatible .aus file with its MIDI style, One Touch Settings and section WAVs. Firmware alone provides MIDI and One Touch Settings.",
     tyrosCoverage: "Tyros 5 has 486 of the 500 Tyros 4 styles under the same names. Another 13 appear on the PSR-S950, PSR-S970, Genos or SX900. GayGordons is the only style without a name match. For 490 of the 500 styles, the closest main section shares at least 80% of its notes when drums are excluded.",
     onMega: model => `${model} on MEGA`,
     onYamaha: (model, version) => `${model} ${version} on Yamaha's website`,
@@ -1095,6 +1198,7 @@ const translations = {
     searchMatches: count => count === 1 ? "Found one Yamaha page." : `Found ${count} Yamaha pages.`,
     noMatches: "No matching Yamaha links. Try the web search or a MEGA link.",
     readingFile: "Reading the file…",
+    readingAudio: (index, total) => "Extracting audio style " + index + " of " + total + "…",
     readingFirmware: (index, total) => `Reading firmware ${index} of ${total}…`,
     packing: count => count === 1 ? "Packing one style into a ZIP…" : `Packing ${count} styles into a ZIP…`,
     ready: (count, source) => `${count} ${count === 1 ? "style" : "styles"} ${source ? `from ${source} ` : ""}ready to download.`,
@@ -1105,10 +1209,10 @@ const translations = {
     downloadingMega: name => `Downloading ${name} from MEGA…`,
     megaLinkError: "Enter a MEGA link to a single file, including the full key after #.",
     megaType: "The MEGA file must be a ZIP or PRG.",
-    megaSize: "The MEGA file must be between 1 byte and 384 MiB.",
+    megaSize: "The MEGA file must be between 1 byte and 768 MiB.",
     megaSizeMismatch: "The downloaded MEGA file has an unexpected size.",
     megaUnavailable: "Could not download the file from MEGA. Check the link and your connection.",
-    fileSize: "Choose a ZIP or PRG file between 1 byte and 384 MiB.",
+    fileSize: "Choose a ZIP or PRG file between 1 byte and 768 MiB.",
     archiveTooLarge: "The archive is too large to extract.",
     duplicateModel: model => `The ZIP contains more than one update for ${model}.`,
     duplicateStyle: path => `Duplicate style file: ${path}`,
@@ -1122,6 +1226,8 @@ const translations = {
   },
   de: {
     language: "Sprache",
+    credit: "Erstellt mit Codex CLI",
+    sourceCommit: "Quell-Commit",
     intro: "Extrahieren Sie Styles aus der Firmware für Genos 1, Tyros5, PSR-S950, PSR-S970 oder PSR-SX600, oder packen Sie vorhandene Style-Dateien in eine ZIP-Datei.",
     findFirmware: "Firmware finden",
     instrumentModel: "Instrumentenmodell",
@@ -1137,7 +1243,7 @@ const translations = {
     localFile: "Lokale ZIP-Datei mit Firmware oder Styles, oder eine PRG-Datei",
     extract: "Extrahieren",
     download: "Styles als ZIP herunterladen",
-    browserNote: "Ihr Browser verarbeitet die Dateien. Für jeden vollständigen .aus-Style mit kompatiblem Audio enthält die ZIP-Datei das Original, einen MIDI-Style mit One Touch Settings und die WAV-Dateien der Abschnitte. Beim Extrahieren aus der Firmware wird der MIDI-Teil von Audio-Styles übernommen.",
+    browserNote: "Ihr Browser verarbeitet die Dateien. Tyros 5 Complete enthält alle 541 Styles und die WAV-Dateien aller 40 Audio-Styles. Bei anderen Archiven gruppiert die ZIP-Datei jede kompatible .aus-Datei mit ihrem MIDI-Style samt One Touch Settings und den WAV-Dateien der Abschnitte. Die Firmware allein liefert MIDI und One Touch Settings.",
     tyrosCoverage: "486 der 500 Tyros-4-Styles finden sich unter demselben Namen auf dem Tyros 5. Weitere 13 gibt es auf dem PSR-S950, PSR-S970, Genos oder SX900. Nur für GayGordons gibt es keinen Namenstreffer. Bei 490 der 500 Styles stimmen im ähnlichsten Main-Abschnitt mindestens 80 % der Noten überein, wenn das Schlagzeug ausgeklammert wird.",
     onMega: model => `${model} auf MEGA`,
     onYamaha: (model, version) => `${model} ${version} auf der Yamaha-Website`,
@@ -1146,6 +1252,7 @@ const translations = {
     searchMatches: count => count === 1 ? "Eine Yamaha-Seite gefunden." : `${count} Yamaha-Seiten gefunden.`,
     noMatches: "Keine passenden Yamaha-Links. Versuchen Sie die Websuche oder einen MEGA-Link.",
     readingFile: "Datei wird gelesen…",
+    readingAudio: (index, total) => "Audio-Style " + index + " von " + total + " wird extrahiert…",
     readingFirmware: (index, total) => `Firmware ${index} von ${total} wird gelesen…`,
     packing: count => count === 1 ? "Ein Style wird in eine ZIP-Datei gepackt…" : `${count} Styles werden in eine ZIP-Datei gepackt…`,
     ready: (count, source) => `${count} ${count === 1 ? "Style" : "Styles"} ${source ? `aus ${source} ` : ""}zum Download bereit.`,
@@ -1156,10 +1263,10 @@ const translations = {
     downloadingMega: name => `${name} wird von MEGA heruntergeladen…`,
     megaLinkError: "Geben Sie einen MEGA-Link zu einer einzelnen Datei mit dem vollständigen Schlüssel nach # ein.",
     megaType: "Die MEGA-Datei muss eine ZIP- oder PRG-Datei sein.",
-    megaSize: "Die MEGA-Datei muss zwischen 1 Byte und 384 MiB groß sein.",
+    megaSize: "Die MEGA-Datei muss zwischen 1 Byte und 768 MiB groß sein.",
     megaSizeMismatch: "Die von MEGA heruntergeladene Datei hat eine unerwartete Größe.",
     megaUnavailable: "Die Datei konnte nicht von MEGA heruntergeladen werden. Prüfen Sie den Link und Ihre Internetverbindung.",
-    fileSize: "Wählen Sie eine ZIP- oder PRG-Datei mit einer Größe zwischen 1 Byte und 384 MiB.",
+    fileSize: "Wählen Sie eine ZIP- oder PRG-Datei mit einer Größe zwischen 1 Byte und 768 MiB.",
     archiveTooLarge: "Das Archiv ist zu groß zum Entpacken.",
     duplicateModel: model => `Die ZIP-Datei enthält mehrere Updates für ${model}.`,
     duplicateStyle: path => `Doppelte Style-Datei: ${path}`,
@@ -1173,6 +1280,8 @@ const translations = {
   },
   fr: {
     language: "Langue",
+    credit: "Créé avec Codex CLI",
+    sourceCommit: "Commit source",
     intro: "Extrayez les styles du micrologiciel du Genos 1, du Tyros5, du PSR-S950, du PSR-S970 ou du PSR-SX600, ou regroupez des fichiers de styles dans une archive ZIP.",
     findFirmware: "Trouver un micrologiciel",
     instrumentModel: "Modèle de l’instrument",
@@ -1188,7 +1297,7 @@ const translations = {
     localFile: "Fichier ZIP local contenant un micrologiciel ou des styles, ou fichier PRG",
     extract: "Extraire",
     download: "Télécharger les styles au format ZIP",
-    browserNote: "Votre navigateur traite les fichiers. Pour chaque style .aus complet dont l’audio est compatible, le ZIP regroupe l’original, un style MIDI avec ses réglages One Touch Setting et les fichiers WAV des sections. L’extraction du micrologiciel inclut la partie MIDI des styles audio.",
+    browserNote: "Votre navigateur traite les fichiers. Tyros 5 Complete comprend les 541 styles et les fichiers WAV des 40 styles audio. Pour les autres archives, le ZIP regroupe chaque fichier .aus compatible avec son style MIDI, ses réglages One Touch Setting et les WAV des sections. Le micrologiciel seul fournit le MIDI et les réglages One Touch Setting.",
     tyrosCoverage: "Le Tyros 5 propose 486 des 500 styles du Tyros 4 sous le même nom. Treize autres figurent sur le PSR-S950, le PSR-S970, le Genos ou le SX900. Seul GayGordons n’a pas d’équivalent portant le même nom. Pour 490 des 500 styles, la section Main la plus proche partage au moins 80 % de ses notes, hors batterie.",
     onMega: model => `${model} sur MEGA`,
     onYamaha: (model, version) => `${model} ${version} sur le site Yamaha`,
@@ -1197,6 +1306,7 @@ const translations = {
     searchMatches: count => count === 1 ? "Une page Yamaha trouvée." : `${count} pages Yamaha trouvées.`,
     noMatches: "Aucun lien Yamaha correspondant. Essayez la recherche Web ou un lien MEGA.",
     readingFile: "Lecture du fichier…",
+    readingAudio: (index, total) => "Extraction du style audio " + index + " sur " + total + "…",
     readingFirmware: (index, total) => `Lecture du micrologiciel ${index} sur ${total}…`,
     packing: count => count === 1 ? "Création d’une archive ZIP avec un style…" : `Création d’une archive ZIP avec ${count} styles…`,
     ready: (count, source) => {
@@ -1210,10 +1320,10 @@ const translations = {
     downloadingMega: name => `Téléchargement de ${name} depuis MEGA…`,
     megaLinkError: "Saisissez un lien MEGA vers un fichier unique, avec la clé complète après #.",
     megaType: "Le fichier MEGA doit être au format ZIP ou PRG.",
-    megaSize: "La taille du fichier MEGA doit être comprise entre 1 octet et 384 Mio.",
+    megaSize: "La taille du fichier MEGA doit être comprise entre 1 octet et 768 Mio.",
     megaSizeMismatch: "La taille du fichier téléchargé depuis MEGA est inattendue.",
     megaUnavailable: "Impossible de télécharger le fichier depuis MEGA. Vérifiez le lien et votre connexion.",
-    fileSize: "Choisissez un fichier ZIP ou PRG de 1 octet à 384 Mio.",
+    fileSize: "Choisissez un fichier ZIP ou PRG de 1 octet à 768 Mio.",
     archiveTooLarge: "L’archive est trop volumineuse pour être extraite.",
     duplicateModel: model => `Le ZIP contient plusieurs mises à jour pour ${model}.`,
     duplicateStyle: path => `Fichier de style en double : ${path}`,
@@ -1244,13 +1354,17 @@ const officialLinks = document.querySelector("#official-links");
 const webSearch = document.querySelector("#web-search");
 const alternatives = document.querySelector("#mega-alternatives");
 const megaLinks = document.querySelector("#mega-links");
-const maxInput = 384 * 1024 * 1024;
+const sourceVersion = document.querySelector("#source-version");
+const sourceCommit = document.querySelector("#source-commit");
+const sourceTime = document.querySelector("#source-time");
+const maxInput = 768 * 1024 * 1024;
 let resultUrl;
 let busy = false;
 let language = "en";
 let searchMatches;
 let statusMessage = [];
 let errorMessage = [];
+let release;
 
 // Official support pages verified separately from the user-supplied MEGA links.
 const firmwareCatalog = [
@@ -1262,9 +1376,10 @@ const firmwareCatalog = [
     mega: "https://mega.nz/file/68hkVK4Y#MrawvezoiicAwmnF8e38FTTYwzSNvPDuTwf056b357s" },
   { model: "PSR-SX600", version: "V1.03", aliases: ["SX-600", "SX600", "600"],
     yamaha: "https://usa.yamaha.com/support/updates/firm-psr-sx600.html" },
-  { model: "Tyros5", version: "V1.13", aliases: ["T5"],
+  { model: "Tyros5", version: "V1.13", aliases: ["T5", "Tyros 5 Complete"],
     yamaha: "https://usa.yamaha.com/support/updates/firm-tyros5.html",
-    mega: "https://mega.nz/file/H1IRkZRb#bOq_YG7xObJM1HQNmj8dHg0zn-DVzyva0n3u5MtV4t0" },
+    megaTitle: "Tyros 5 Complete",
+    mega: "https://mega.nz/file/epQAEC4J#KS4CYxz3qng684MzSDUaAW0MGrLhNbmOu361H_TVQWw" },
   { model: "Genos 1", version: "V2.13", aliases: ["Genos"],
     yamaha: "https://no.yamaha.com/no/support/updates/firm-genos.html",
     mega: "https://mega.nz/file/ftAHXJwb#qRiZEIyjXcrku7-abdbKHUysU7nUZeDLpHziwpoIWi8" }
@@ -1304,12 +1419,13 @@ function updateWebSearch() {
 
 function renderMegaLinks() {
   megaLinks.replaceChildren(...firmwareCatalog.filter(entry => entry.mega).map(entry => {
-    const row = linkRow(translate("onMega", entry.model), entry.mega);
+    const title = entry.megaTitle ?? entry.model;
+    const row = linkRow(translate("onMega", title), entry.mega);
     const use = document.createElement("button");
     use.type = "button";
     use.className = "use-link";
     use.textContent = translate("useLink");
-    use.setAttribute("aria-label", translate("useModelLink", entry.model));
+    use.setAttribute("aria-label", translate("useModelLink", title));
     use.addEventListener("click", () => {
       if (busy) return;
       megaInput.value = entry.mega;
@@ -1347,6 +1463,32 @@ function setStatus(...message) {
   renderFeedback();
 }
 
+function renderRelease() {
+  if (!release) return;
+  sourceCommit.href = "https://github.com/find-find-finder/yamaha-style-finder/commit/" + release.commit;
+  sourceCommit.textContent = release.commit.slice(0, 7);
+  sourceTime.dateTime = release.date;
+  sourceTime.textContent = new Intl.DateTimeFormat(language, {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    second: "2-digit", timeZone: "Europe/Oslo", timeZoneName: "short"
+  }).format(new Date(release.date));
+  sourceVersion.hidden = false;
+}
+
+async function loadRelease() {
+  if (!/^https?:$/.test(location.protocol)) return;
+  try {
+    const response = await fetch("release.json", { cache: "no-cache" });
+    if (!response.ok) return;
+    const info = await response.json();
+    if (!/^[a-f0-9]{40}$/.test(info.commit) || !Number.isFinite(Date.parse(info.date))) return;
+    release = info;
+    renderRelease();
+  } catch {
+    // Release metadata is optional in a local preview.
+  }
+}
+
 function setLanguage(value) {
   language = Object.hasOwn(translations, value) ? value : "en";
   document.documentElement.lang = language;
@@ -1364,6 +1506,7 @@ function setLanguage(value) {
   renderMegaLinks();
   renderSearchResults();
   renderFeedback();
+  renderRelease();
 }
 
 let savedLanguage;
@@ -1373,6 +1516,7 @@ try {
   // The page can run in contexts where storage is unavailable.
 }
 setLanguage(savedLanguage);
+loadRelease();
 languageSelect.addEventListener("change", () => {
   setLanguage(languageSelect.value);
   try {
@@ -1473,7 +1617,7 @@ async function run(readSource) {
     const input = await readSource();
     if (!input.byteLength || input.byteLength > maxInput) throw pageError(["fileSize"]);
     const { zip, count, models, waveCount, skippedAudio } = await extractInWorker(input);
-    resultUrl = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
+    resultUrl = URL.createObjectURL(zip instanceof Blob ? zip : new Blob([zip], { type: "application/zip" }));
     download.href = resultUrl;
     download.hidden = false;
     setStatus("ready", count, models, waveCount, skippedAudio);
